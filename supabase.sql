@@ -16,6 +16,15 @@ create table if not exists school_summit.rooms (
 alter table school_summit.rooms enable row level security;
 revoke all on school_summit.rooms from public, anon, authenticated;
 
+create table if not exists school_summit.presence (
+  room text not null references school_summit.rooms(code) on delete cascade,
+  team integer not null check (team between 0 and 9),
+  seen_at timestamptz not null,
+  primary key (room, team)
+);
+alter table school_summit.presence enable row level security;
+revoke all on school_summit.presence from public, anon, authenticated;
+
 create or replace function public.school_summit_room(
   op text, room_code text, access_key text default '',
   payload jsonb default '{}'
@@ -60,8 +69,18 @@ begin
   me := role_id - 1;
 
   if op = 'view' then
+    if role_id > 0 then
+      insert into school_summit.presence as presence(room,team,seen_at)
+      values (room_code,me,statement_timestamp())
+      on conflict on constraint presence_pkey do update set seen_at = excluded.seen_at
+      where presence.seen_at < statement_timestamp() - interval '8 seconds';
+    end if;
     return jsonb_build_object(
       'view', room.visible, 'revision',room.revision, 'role',role_id, 'now', current_ms,
+      'connected', case when role_id = 0 or phase = 'lobby' then (
+        select coalesce(jsonb_agg(team order by team), '[]'::jsonb) from school_summit.presence
+        where presence.room = room_code and seen_at >= statement_timestamp() - interval '30 seconds'
+      ) end,
       'ready', case when phase = 'orders' then (select jsonb_agg(key::integer) from jsonb_object_keys(room.orders) as keys(key)) end,
       'diplomacy', case when role_id = 0 then room.diplomacy
         when role_id is not null then (select jsonb_agg(x) from jsonb_array_elements(room.diplomacy) as items(x)

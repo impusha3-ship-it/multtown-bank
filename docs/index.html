@@ -8,14 +8,15 @@
   <title>Мировое господство · Школьный саммит</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
   <a class="skip" href="#app">К содержанию игры</a>
   <header class="mast"><a href="./" class="brand">Мировое господство</a><button type="button" class="quiet" id="show-rules">Правила игры</button></header>
   <main id="app" tabindex="-1"><p class="muted" role="status">Загружаем игру…</p></main>
   <dialog id="rules" aria-labelledby="rules-title"><div class="dialog-head"><h2 id="rules-title">Правила игры</h2><button class="quiet" id="hide-rules" aria-label="Закрыть правила">Закрыть</button></div><article id="rule-content"></article></dialog>
+  <dialog id="invite-qr" aria-labelledby="invite-title"><div class="dialog-head"><h2 id="invite-title"></h2><form method="dialog"><button class="quiet">Закрыть</button></form></div><p>Покажите этот код только этой команде. Нужна камера телефона.</p><canvas id="invite-canvas" role="img"></canvas><p><a id="invite-link" target="_blank" rel="noopener">Открыть личную ссылку команды</a></p></dialog>
   <div id="notice" role="status" aria-live="polite"></div>
-  <script type="module" src="app.mjs?v=5"></script>
+  <script type="module" src="app.mjs?v=6"></script>
 </body>
 </html>

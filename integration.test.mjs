@@ -20,6 +20,11 @@ async function call(op, key = '', payload = {}) {
 }
 const game = createGame();
 await call('create', host, {state:game, visible:publicView(game), teamKeys});
+assert.deepEqual((await call('view',host)).connected,[]);
+await call('view',teamKeys[0]);
+await call('view',teamKeys[1]);
+assert.deepEqual((await call('view',host)).connected,[0,1]);
+assert.deepEqual((await call('view')).connected,[0,1]);
 async function next() {
   const {state, orders, revision, now} = await call('view',host);
   advance(state,orders,now);
@@ -74,4 +79,6 @@ const ending = await call('view');
 assert.equal(ending.view.phase,'end');
 assert.equal(ending.view.round,6);
 assert.equal(ending.view.countries[0].average,42.5);
-console.log('Шесть раундов проверены через Supabase. Переговоры, приказы, защита, санкции, финансовая помощь, разрушение города, экология и финал работают.');
+assert.equal(ending.view.history.length,6);
+assert.ok(ending.view.history[4].impacts.some(impact => impact.country === 0 && impact.delta === -12.5));
+console.log('Готовность команд и шесть раундов через Supabase проверены. Переговоры, приказы, защита, санкции, помощь, разрушение города, экология и разбор работают.');

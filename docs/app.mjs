@@ -1,6 +1,7 @@
 import {url, publishableKey} from './config.mjs';
-import {actions, advance, countries, createGame, living, phaseLabels, price, publicView, validate} from './game.mjs';
+import {actions, advance, countries, createGame, living, phaseLabels, price, publicView, sampleOrder, startPractice, validate} from './game.mjs?v=6';
 import {cityChange, skyline} from './cities.mjs';
+import {report} from './report.mjs';
 
 const app = document.querySelector('#app');
 const dialog = document.querySelector('#rules');
@@ -57,7 +58,7 @@ function clock() {
     const slot = Math.max(0,Math.floor((300000-left)/25000));
     turn.textContent = speakers[slot] ? 'Слово стране «' + speakers[slot].name + '»' : 'Выступления завершены';
   } else if (turn && data.view.phase === 'talks') {
-    turn.textContent = 'Окно переговоров ' + (left > 240000 ? '1' : '2') + ' из 2';
+    turn.textContent = data.view.practice ? 'Обсудите учебный ход' : 'Окно переговоров ' + (left > 240000 ? '1' : '2') + ' из 2';
   }
 }
 function landing() {
@@ -68,31 +69,31 @@ function landing() {
 }
 function status() {
   const game = data.view;
-  const first = game.phase === 'lobby' ? 'Подготовка' : 'Раунд ' + game.round + ' из 6';
-  const phases = ['talks','orders','results','debate'];
+  const first = game.practice ? 'Тренировочный раунд' : game.phase === 'lobby' ? 'Подготовка' : 'Раунд ' + game.round + ' из 6';
+  const phases = game.practice ? ['talks','orders','results'] : ['talks','orders','results','debate'];
   const progress = phases.includes(game.phase) ? '<ol class="phase-track" aria-label="Этапы раунда">' +
     phases.map(phase => '<li' + (phase === game.phase ? ' aria-current="step"' : '') + '>' + phaseLabels[phase] + '</li>').join('') + '</ol>' : '';
   const liveTeams = game.countries.filter(living).length;
   const orders = game.phase === 'orders' ? '<span class="ready-total">Приказы · ' + (data.ready?.length ?? 0) + ' из ' + liveTeams + '</span>' : '';
+  const lobbyCount = game.phase === 'lobby' && Array.isArray(data.connected) ? '<span class="ready-total">Подключились · ' +
+    data.connected.length + ' из ' + game.countries.length + '</span>' : '';
   return '<div class="status stack"><div class="row spread"><div class="stack"><p class="eyebrow">' + first + ' · ' + esc(room) + '</p><h1>' +
-    phaseLabels[game.phase] + '</h1><p class="muted" id="live-slot"></p></div>' +
+    (game.practice && game.phase === 'end' ? 'Тренировка завершена' : phaseLabels[game.phase]) + '</h1><p class="muted" id="live-slot"></p></div>' +
     (game.deadline ? '<div><div class="timer"></div>' + (game.paused !== null ? '<p class="muted">Пауза</p>' : '') + '</div>' : '') +
     '</div>' + (project ? '<button class="quiet fullscreen" data-do="fullscreen">' + (document.fullscreenElement ? 'Выйти из полноэкранного режима' : 'На весь экран') + '</button>' : '') +
-    (progress ? '<div class="row spread phase-row">' + progress + orders + '</div>' : '') +
+    (progress || lobbyCount ? '<div class="row spread phase-row">' + progress + orders + lobbyCount + '</div>' : '') +
     '<div class="row spread"><strong>Экология мира</strong><span class="mono">' + game.ecology + '%</span></div>' +
     meter(game.ecology,'eco' + (game.ecology < 35 ? ' eco-low' : '')) + '</div>';
 }
 const accents = ['#9ae3c7','#c7b9ff','#a2d4ff','#ffcc87','#ffc0bb','#98e4ee','#d7ec9b','#e2b3ec','#b1c2ff','#e1b794'];
 function scoreboard() {
-  const {countries: list, ecology, phase, alliances, sanctions} = data.view;
-  const max = Math.max(...list.map(country => country.average));
-  const finals = phase === 'end' ? '<section class="panel"><h2>' + (ecology === 0 || max === 0 ? 'Партия без победителя' : 'Победа · ' +
-    list.filter(country => country.average === max).map(country => esc(country.name)).join(', ')) + '</h2></section>' : '';
-  return finals + '<div class="cards">' + list.map((country,id) => '<section class="panel card stack" style="--accent:' + accents[id] + '"><h3>' +
+  const {countries: list, phase, alliances, sanctions} = data.view;
+  return '<div class="cards">' + list.map((country,id) => '<section class="panel card stack" style="--accent:' + accents[id] + '"><h3>' +
     esc(country.name) + '</h3><div class="percent">' + country.average + '<span>%</span></div><div class="city-grid" aria-label="Уровень жизни городов">' +
     country.cities.map((city,index) => skyline(id,index,city,{change:cityChange(previous?.view?.countries[id]?.cities[index],city)})).join('') +
-    '</div><p class="' + (phase === 'orders' && (data.ready ?? []).includes(id) ? 'ready-text' : 'muted') + '">' +
+    '</div><p class="' + ((phase === 'orders' && (data.ready ?? []).includes(id)) || (phase === 'lobby' && data.connected?.includes(id)) ? 'ready-text' : 'muted') + '">' +
     (phase === 'orders' ? ((data.ready ?? []).includes(id) ? '✓ Приказ сдан' : !living(country) ? 'Города потеряны' : 'Готовит приказ') :
+      phase === 'lobby' && Array.isArray(data.connected) ? (data.connected.includes(id) ? '✓ Подключилась' : 'Ждём подключения') :
       phase === 'end' ? 'Итоговый уровень жизни' : 'Следующий доход ' + money(country.income)) + '</p></section>').join('') + '</div>' +
     (alliances.length ? '<p class="muted">Союзы · ' + alliances.map(([a,b]) => esc(list[a].name) + ' и ' + esc(list[b].name)).join(' · ') + '</p>' : '') +
     (sanctions.length ? '<details class="panel" id="sanctions"><summary>Действующие санкции</summary>' +
@@ -111,15 +112,24 @@ function projectorNews() {
     esc(important) + '</span><small>Все события · ' + lines.length + '</small></a>';
 }
 function host() {
-  const {phase, paused} = data.view;
-  return '<section class="panel stack"><div class="row"><button data-do="advance"' + (phase === 'end' ? ' disabled' : '') + '>' +
-    (phase === 'lobby' ? 'Начать игру' : 'Следующая фаза') + '</button>' +
+  const {phase, paused, practice} = data.view;
+  const controls = phase === 'lobby' ? '<button data-do="practice">Начать тренировку</button><button class="quiet" data-do="advance">Начать игру</button>' :
+    phase === 'end' ? (practice ? '<button data-do="scoring">Начать зачётную игру</button>' : '') :
+    '<button data-do="advance">Следующая фаза</button>';
+  return '<section class="panel stack"><div class="row">' + controls +
     (data.view.deadline ? '<button class="quiet" data-do="pause">' + (paused === null ? 'Пауза' : 'Продолжить') + '</button>' : '') +
     '<a href="' + esc(link(room,'',true)) + '" target="_blank" rel="noopener">Открыть проектор</a>' +
     '<button class="quiet" data-do="reset">Сбросить партию</button></div>' +
-    '<p class="muted">Оставьте пульт ведущего открытым, чтобы фазы сменялись по таймеру.</p></section>' +
-    '<details class="panel" id="host-links"><summary>Личные ссылки команд</summary><div class="columns">' +
-    data.teamKeys.map((teamKey,id) => '<button class="quiet" data-do="copy" data-team="' + id + '">' + countries[id] + ' · копировать</button>').join('') +
+    '<p class="muted">' + (phase === 'lobby' ? 'Тренировка займёт 3 минуты 30 секунд. После неё начните зачётную игру с теми же ссылками.' :
+      practice && phase === 'end' ? 'Начните зачёт, чтобы восстановить все города, бюджеты и экологию.' :
+      'Оставьте пульт ведущего открытым, чтобы фазы сменялись по таймеру.') + '</p></section>' +
+    '<details class="panel" id="host-links"' + (phase === 'lobby' ? ' open' : '') + '><summary>Подключение команд' +
+    (Array.isArray(data.connected) ? ' · ' + data.connected.length + ' из ' + countries.length : '') + '</summary><div class="invite-grid">' +
+    data.teamKeys.map((teamKey,id) => '<div class="invite-row"><div><strong>' + countries[id] + '</strong><p class="' +
+      (data.connected?.includes(id) ? 'ready-text' : 'muted') + '">' + (Array.isArray(data.connected) ?
+      (data.connected.includes(id) ? 'Подключилась' : 'Ждём подключения') : 'Статус недоступен') +
+      '</p></div><div class="row"><button class="quiet" data-do="copy" data-team="' + id + '" aria-label="Скопировать ссылку для страны «' + countries[id] +
+      '»">Ссылка</button><button class="quiet" data-do="qr" data-team="' + id + '" aria-label="Показать QR-код для страны «' + countries[id] + '»">QR</button></div></div>').join('') +
     '</div></details><details class="panel" id="host-orders"><summary>Приказы ведущего · ' + Object.keys(data.orders).length + '</summary>' +
     Object.entries(data.orders).map(([id,order]) => '<p>' + countries[id] + ' · ' + order.map(item => esc(actionText(item))).join(', ') + (order.length ? '' : 'пустой приказ') + '</p>').join('') +
     '</details><details class="panel" id="host-private"><summary>Закрытые данные стран</summary><div class="columns">' +
@@ -191,7 +201,12 @@ function team() {
     !living(own) ? 'Все города потеряны. Можно участвовать в обсуждении и встречах послов.' :
     game.phase === 'talks' ? 'Договоритесь с другими странами и составьте черновик.' :
     game.phase === 'orders' ? 'Проверьте черновик и подтвердите приказ до конца таймера.' :
-    game.phase === 'results' ? 'Посмотрите результаты на общем экране.' : 'Сверьтесь с общим экраном.';
+    game.phase === 'results' ? 'Посмотрите результаты на общем экране.' :
+    game.practice && game.phase === 'end' ? 'Дождитесь начала зачётной игры. Используйте ту же ссылку.' : 'Сверьтесь с общим экраном.';
+  const practiceHint = game.practice && editable ? '<div class="action-detail stack"><p><strong>Попробуйте учебный приказ.</strong> ' +
+    (id === 0 ? 'У вас уже есть готовая бомба для удара по городу 1 Бореалии.' :
+      id === 1 ? 'Поставьте щит на город 1, чтобы перехватить учебную бомбу.' : 'Попробуйте развить город 1.') +
+    '</p><button class="quiet" data-do="sample">' + (draft.length ? 'Заменить черновик учебным примером' : 'Загрузить учебный приказ') + '</button></div>' : '';
   return '<div class="layout team-layout"><section class="panel stack team-summary" style="--accent:' + accents[id] + '"><h2>Страна «' +
     esc(own.name) + '»</h2><p class="muted">' + instruction + '</p><div class="row spread"><span>Бюджет</span><strong class="mono">' +
     money(own.cash) + ' $</strong></div><div class="city-grid own-cities">' + own.cities.map((city,i) => skyline(id,i,city,{
@@ -201,7 +216,7 @@ function team() {
     own.intel.map(line => '<p class="muted">' + esc(line) + '</p>').join('') + '</section>' +
     (game.phase === 'talks' ? diplomacy() : '') +
     (editable ? '<section class="panel stack team-order"><div class="row spread"><h2>Тайный приказ</h2><span class="budget">Расходы ' +
-      money(spent) + ' $ · Остаток ' + money(own.cash-spent) + ' $</span></div>' + actionChoices() +
+      money(spent) + ' $ · Остаток ' + money(own.cash-spent) + ' $</span></div>' + practiceHint + actionChoices() +
       '<div class="action-detail stack"><p><strong>' + actions[choice.kind][0] + '.</strong> ' + actions[choice.kind][2] + '</p>' +
       (hasTarget ? '<label>Страна<select id="target">' + targetOptions(choice.target) + '</select></label>' : '') +
       (hasTown ? '<label>Город<select id="city">' + townOptions(towns,choice.city) + '</select></label>' : '') +
@@ -223,14 +238,16 @@ function capture() {
   }
 }
 function draw() {
+  const existingDetails = new Set([...app.querySelectorAll('details')].map(element => element.id));
   const opened = new Set([...app.querySelectorAll('details[open]')].map(element => element.id));
   const focused = document.activeElement;
   const savedAction = focused?.closest('button[data-do]');
   const focusedId = focused?.id;
   if (project) app.classList.add('projector');
   app.innerHTML = '<div class="stack">' + status() + (data.role === 0 ? host() : data.role > 0 ? team() : '') +
-    projectorNews() + scoreboard() + '<div id="events" tabindex="-1">' + events() + '</div></div>';
-  for (const id of opened) document.getElementById(id)?.setAttribute('open','');
+    projectorNews() + report(data.view,esc) + (data.view.phase === 'end' && !data.view.practice ? '' : scoreboard()) +
+    '<div id="events" tabindex="-1">' + events() + '</div></div>';
+  for (const id of existingDetails) document.getElementById(id)?.toggleAttribute('open',opened.has(id));
   if (focusedId && focusedId !== 'app') document.getElementById(focusedId)?.focus({preventScroll:true});
   else if (savedAction) [...app.querySelectorAll('button[data-do]')].find(button =>
     ['do','kind','team'].every(attr => button.dataset[attr] === savedAction.dataset[attr]))?.focus({preventScroll:true});
@@ -249,7 +266,7 @@ async function load() {
     const fresh = await rpc('view');
     clockOffset = fresh.now-Date.now();
     const windowNo = (fresh.view.paused ?? fresh.view.deadline-fresh.now) > 240000 ? 1 : 2;
-    const signature = JSON.stringify([fresh.view,fresh.ready,fresh.diplomacy,fresh.team,fresh.role === 0 ? fresh.revision : null,windowNo]);
+    const signature = JSON.stringify([fresh.view,fresh.ready,fresh.connected,fresh.diplomacy,fresh.team,fresh.role === 0 ? fresh.revision : null,windowNo]);
     if (data) capture();
     previous = data?.view?.session === fresh.view.session && data.view.phase !== 'results' && fresh.view.phase === 'results' ? data : null;
     data = fresh;
@@ -268,6 +285,31 @@ function gameForTeam() {
   const game = structuredClone(data.view);
   game.countries[data.role-1] = data.team;
   return game;
+}
+async function showQr(teamId) {
+  const {default:qrFactory} = await import('./vendor/qrcode.mjs');
+  const invite = link(room,data.teamKeys[teamId]);
+  const qr = qrFactory(0,'M');
+  qr.addData(invite);
+  qr.make();
+  const country = countries[teamId];
+  const canvas = document.querySelector('#invite-canvas');
+  const size = qr.getModuleCount();
+  const pixel = 6, margin = 4;
+  canvas.width = canvas.height = (size + margin*2)*pixel;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle = '#000';
+  for (let row = 0; row < size; row++) {
+    for (let col = 0; col < size; col++) {
+      if (qr.isDark(row,col)) ctx.fillRect((col+margin)*pixel,(row+margin)*pixel,pixel,pixel);
+    }
+  }
+  canvas.setAttribute('aria-label','QR-код для страны «' + country + '»');
+  document.querySelector('#invite-link').href = invite;
+  document.querySelector('#invite-title').textContent = country;
+  document.querySelector('#invite-qr').showModal();
 }
 async function command(action, teamId, automatic = false) {
   if (busy) return;
@@ -290,6 +332,11 @@ async function command(action, teamId, automatic = false) {
       try { await navigator.clipboard.writeText(invite); notice('Ссылка команды скопирована.'); }
       catch { window.prompt('Ссылка команды',invite); }
       return;
+    }
+    if (action === 'qr') { await showQr(teamId); return; }
+    if (action === 'sample') {
+      draft = sampleOrder(data.role-1);
+      saveDraft(); draw(); return;
     }
     if (action === 'add' || action === 'remove') {
       capture();
@@ -318,14 +365,17 @@ async function command(action, teamId, automatic = false) {
     } else {
       const latest = await rpc('view');
       if (automatic && (latest.view.paused !== null || !latest.view.deadline || latest.view.deadline > latest.now)) return;
-      const reset = action === 'reset';
-      if (reset && !window.confirm('Сбросить города, бюджет, экологию и приказы этой комнаты?')) return;
-      const state = reset ? createGame() : latest.state;
+      const reset = ['reset','practice','scoring'].includes(action);
+      if (action === 'reset' && !window.confirm('Сбросить города, бюджет, экологию и приказы этой комнаты?')) return;
+      if (action === 'practice' && latest.view.phase !== 'lobby') return;
+      if (action === 'scoring' && (!latest.view.practice || latest.view.phase !== 'end')) return;
+      const state = action === 'practice' ? startPractice(latest.now) : reset ? createGame() : latest.state;
       if (!state) return;
       if (action === 'advance') {
         updateAlliances(state,latest.diplomacy);
         advance(state,latest.orders,latest.now);
-      } else if (action === 'pause') {
+      } else if (action === 'scoring') advance(state,{},latest.now);
+      else if (action === 'pause') {
         if (state.paused === null) state.paused = Math.max(0,state.deadline-latest.now);
         else { state.deadline = latest.now+state.paused; state.paused = null; }
       }
@@ -384,7 +434,7 @@ document.querySelector('#rule-content').innerHTML = '<nav class="help-nav" aria-
   '<a href="#help-start">Быстрый старт</a><a href="#help-actions">Действия и цены</a><a href="#help-economy">Доход и санкции</a></nav>' +
   '<h3 id="help-start">Быстрый старт</h3><div class="help-roles"><section><h4>Команда</h4><p>Откройте личную ссылку. ' +
   'Соберите приказ из карточек действий, проверьте остаток и подтвердите приказ в отведённые пять минут.</p></section>' +
-  '<section><h4>Ведущий</h4><p>Создайте комнату, раздайте десять ссылок и откройте проектор. Держите пульт открытым. ' +
+  '<section><h4>Ведущий</h4><p>Создайте комнату, покажите каждой команде её QR-код или отправьте личную ссылку. Проверьте подключения и откройте проектор. ' +
   'Пауза останавливает таймер, а «Следующая фаза» переводит игру вручную.</p></section>' +
   '<section><h4>Проектор</h4><p>Откройте публичную ссылку на отдельном экране и нажмите «На весь экран». ' +
   'Там видны города, экология, готовность команд и события раунда.</p></section></div>' +

@@ -12,6 +12,7 @@ export const actions = {
   aid: ['Финансовая помощь',0,'Тайный перевод после списания расходов'],
 };
 export const durations = { talks: 480, orders: 300, results: 120, debate: 300 };
+const practiceDurations = { talks:90, orders:90, results:30 };
 export const phaseLabels = { lobby:'Сбор команд', talks:'Переговоры', orders:'Приказы', results:'Итоги раунда', debate:'Дебаты', end:'Финал' };
 export const average = country => country.cities.reduce((sum, city) => sum + city.life, 0) / 4;
 export const living = country => country.cities.some(city => city.life > 0);
@@ -22,12 +23,26 @@ export const income = (game, id) => {
 };
 export function createGame() {
   return {
-    session:crypto.randomUUID(), round:1, phase:'lobby', deadline:null, paused:null, ecology:100, sanctions:[], alliances:[], log:[], final:false,
+    session:crypto.randomUUID(), round:1, phase:'lobby', deadline:null, paused:null, ecology:100, sanctions:[], alliances:[], log:[],
+    history:[], practice:false, final:false,
     countries:countries.map(name => ({
       name, cash:1000, tech:0, bombs:[], intel:[],
       cities:Array.from({length:4}, () => ({life:50, shield:false})),
     })),
   };
+}
+export function startPractice(now = Date.now()) {
+  const game = createGame();
+  game.practice = true;
+  game.countries[0].tech = 1;
+  game.countries[0].bombs = [1];
+  advance(game,{},now);
+  return game;
+}
+export function sampleOrder(id) {
+  if (id === 0) return [{kind:'strike',target:1,city:0}];
+  if (id === 1) return [{kind:'shield',city:0}];
+  return [{kind:'grow',city:0}];
 }
 export function validate(game, id, order) {
   const error = message => { throw new Error(message); };
@@ -88,8 +103,9 @@ export function validate(game, id, order) {
   return spent;
 }
 export function resolve(game, orders) {
-  const strikes = [], surveys = [];
-  let ecology = game.ecology;
+  const strikes = [], surveys = [], impacts = [];
+  const startEcology = game.ecology;
+  let ecology = startEcology;
   game.log = [];
   for (const [id, country] of game.countries.entries()) {
     const order = Object.hasOwn(orders, id) ? orders[id] : [];
@@ -111,6 +127,7 @@ export function resolve(game, orders) {
         case 'grow':
           country.cities[city].life += 10;
           report('развитие города ' + (city+1));
+          impacts.push({country:id,city,delta:2.5,type:'growth'});
           break;
         case 'shield': country.cities[city].shield = true; break;
         case 'tech': country.tech = game.round; ecology -= 3; break;
@@ -139,7 +156,10 @@ export function resolve(game, orders) {
     const country = game.countries[target], city = country.cities[index];
     const outcome = city.shield ? 'удар отражён' : city.life ? 'город разрушен' : 'город уже разрушен';
     if (city.shield) city.shield = false;
-    else city.life = 0;
+    else if (city.life) {
+      impacts.push({country:target,city:index,delta:-city.life/4,type:'loss',source});
+      city.life = 0;
+    }
     game.log.push(game.countries[source].name + ' → ' + country.name + ', город ' + (index+1) + ' · ' + outcome);
   }
   for (const [source,target] of surveys) {
@@ -148,14 +168,19 @@ export function resolve(game, orders) {
       ', готовы ' + country.bombs.filter(round => round <= game.round).length);
   }
   game.ecology = Math.max(0, Math.min(100, ecology));
-  game.final = game.ecology === 0 || game.countries.filter(living).length <= 1 || game.round === 6;
+  game.history ??= [];
+  game.history.push({round:game.round,ecologyBefore:startEcology,ecology:game.ecology,impacts});
+  game.final = game.practice || game.ecology === 0 || game.countries.filter(living).length <= 1 || game.round === 6;
 }
 export function advance(game, orders = {}, now = Date.now()) {
   switch (game.phase) {
     case 'lobby': game.phase = 'talks'; break;
     case 'talks': game.phase = 'orders'; break;
-    case 'orders': resolve(game, orders); game.phase = 'results'; break;
-    case 'results': game.phase = game.ecology === 0 || game.countries.filter(living).length <= 1 ? 'end' : 'debate'; break;
+    case 'orders':
+      resolve(game, game.practice ? {0:sampleOrder(0),1:sampleOrder(1),...orders} : orders);
+      game.phase = 'results';
+      break;
+    case 'results': game.phase = game.practice || game.ecology === 0 || game.countries.filter(living).length <= 1 ? 'end' : 'debate'; break;
     case 'debate':
       if (game.final) game.phase = 'end';
       else {
@@ -166,12 +191,13 @@ export function advance(game, orders = {}, now = Date.now()) {
       break;
   }
   game.paused = null;
-  game.deadline = durations[game.phase] ? now + 1000 * durations[game.phase] : null;
+  const duration = (game.practice ? practiceDurations : durations)[game.phase];
+  game.deadline = duration ? now + 1000 * duration : null;
 }
 export function publicView(game) {
-  const {session,round,phase,deadline,paused,ecology,sanctions,alliances,log,final} = game;
+  const {session,round,phase,deadline,paused,ecology,sanctions,alliances,log,final,practice,history} = game;
   return {
-    session,round,phase,deadline,paused,ecology,sanctions,alliances,log,final,
+    session,round,phase,deadline,paused,ecology,sanctions,alliances,log,final,practice,history,
     countries:game.countries.map((country,id) => ({
       name:country.name, income:income(game,id), average:average(country),
       cities:country.cities.map(({life}) => ({life})),
