@@ -23,7 +23,7 @@ await call('create', host, {state:game, visible:publicView(game), teamKeys});
 async function next() {
   const {state, orders, revision, now} = await call('view',host);
   advance(state,orders,now);
-  await call('save',host,{state,visible:publicView(state),revision});
+  await call('save',host,{state,visible:publicView(state),revision,reset:state.phase === 'talks'});
 }
 await next();
 await call('diplomacy',teamKeys[0],{target:1,event:'meet'});
@@ -43,4 +43,35 @@ assert.equal((await call('view')).view.countries[0].cities[0].life,60);
 const country = await call('view',teamKeys[0]);
 assert.equal(country.team.cash,550);
 assert.equal(country.team.cities[0].shield,true);
-console.log('Общая комната проверена. Переговоры, приказ, итоги и разделение доступа работают.');
+const scenarios = {
+  2: {0:[{kind:'tech'},{kind:'sanction',target:1}],1:[{kind:'aid',target:0,amount:50}]},
+  3: {0:[{kind:'bomb'}],1:[{kind:'tech'}]},
+  4: {0:[{kind:'strike',target:1,city:0},{kind:'lift',target:1}],1:[{kind:'shield',city:0},{kind:'bomb'}]},
+  5: {1:[{kind:'strike',target:0,city:1}],2:[{kind:'eco'},{kind:'intel',target:0}]},
+  6: {0:[{kind:'grow',city:0}],1:[{kind:'eco'}]},
+};
+await next(); // Debates, round 1
+await next(); // Talks, round 2
+for (let round = 2; round <= 6; round++) {
+  await next(); // Orders
+  assert.equal((await call('view')).ready,null);
+  const entries = Object.entries(scenarios[round]);
+  await Promise.all(entries.map(([id,order]) => call('submit',teamKeys[id],{round,order})));
+  await next(); // Results
+  const {view} = await call('view');
+  assert.equal(view.round,round);
+  if (round === 2) { assert.equal(view.ecology,97); assert.deepEqual(view.sanctions,[[0,1]]); }
+  if (round === 4) {
+    assert.equal(view.countries[1].cities[0].life,50);
+    assert.ok(view.log.some(line => line.includes('удар отражён')));
+    assert.deepEqual(view.sanctions,[]);
+  }
+  if (round === 5) { assert.equal(view.countries[0].cities[1].life,0); assert.equal(view.ecology,85); }
+  await next(); // Debates
+  await next(); // Next round or final
+}
+const ending = await call('view');
+assert.equal(ending.view.phase,'end');
+assert.equal(ending.view.round,6);
+assert.equal(ending.view.countries[0].average,42.5);
+console.log('Шесть раундов проверены через Supabase. Переговоры, приказы, защита, санкции, финансовая помощь, разрушение города, экология и финал работают.');

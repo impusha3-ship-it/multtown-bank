@@ -64,15 +64,21 @@ function landing() {
   app.innerHTML = '<div class="layout landing"><section class="stack"><p class="eyebrow">Школьный дипломатический саммит</p><h1>Мировое<br>господство</h1><p class="muted">10 стран. 6 раундов. Общая экология.</p>' +
     '<div class="cover-city" aria-hidden="true">' + skyline(0,0,{life:100}) + '</div></section>' +
     '<div class="stack"><section class="panel stack"><h2>Ведущему</h2><p class="muted">Создайте комнату и раздайте десять ссылок командам.</p><button data-do="create">Создать комнату</button></section>' +
-    '<form class="panel stack" id="join"><h2>Войти в комнату</h2><label>Код комнаты<input name="room" required maxlength="8" pattern="[0-9A-Fa-f]{8}" placeholder="Например, A32F6B90"></label><label>Код команды или ведущего<input name="key" type="password" maxlength="48" autocomplete="off" placeholder="Для проектора оставьте пустым"></label><button>Открыть комнату</button></form></div></div>';
+    '<form class="panel stack" id="join"><h2>Войти в комнату</h2><label>Код комнаты<input name="room" required maxlength="8" pattern="[0-9A-Fa-f]{8}" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="Например, A32F6B90"></label><label>Код команды или ведущего<input name="key" type="password" maxlength="48" autocomplete="off" spellcheck="false" aria-describedby="join-note"></label><p class="muted" id="join-note">Для проектора достаточно кода комнаты. Команда может войти по личной ссылке от ведущего.</p><button>Открыть комнату</button></form></div></div>';
 }
 function status() {
   const game = data.view;
   const first = game.phase === 'lobby' ? 'Подготовка' : 'Раунд ' + game.round + ' из 6';
+  const phases = ['talks','orders','results','debate'];
+  const progress = phases.includes(game.phase) ? '<ol class="phase-track" aria-label="Этапы раунда">' +
+    phases.map(phase => '<li' + (phase === game.phase ? ' aria-current="step"' : '') + '>' + phaseLabels[phase] + '</li>').join('') + '</ol>' : '';
+  const liveTeams = game.countries.filter(living).length;
+  const orders = game.phase === 'orders' ? '<span class="ready-total">Приказы · ' + (data.ready?.length ?? 0) + ' из ' + liveTeams + '</span>' : '';
   return '<div class="status stack"><div class="row spread"><div class="stack"><p class="eyebrow">' + first + ' · ' + esc(room) + '</p><h1>' +
     phaseLabels[game.phase] + '</h1><p class="muted" id="live-slot"></p></div>' +
     (game.deadline ? '<div><div class="timer"></div>' + (game.paused !== null ? '<p class="muted">Пауза</p>' : '') + '</div>' : '') +
-    '</div>' + (project ? '<button class="quiet fullscreen" data-do="fullscreen">На весь экран</button>' : '') +
+    '</div>' + (project ? '<button class="quiet fullscreen" data-do="fullscreen">' + (document.fullscreenElement ? 'Выйти из полноэкранного режима' : 'На весь экран') + '</button>' : '') +
+    (progress ? '<div class="row spread phase-row">' + progress + orders + '</div>' : '') +
     '<div class="row spread"><strong>Экология мира</strong><span class="mono">' + game.ecology + '%</span></div>' +
     meter(game.ecology,'eco' + (game.ecology < 35 ? ' eco-low' : '')) + '</div>';
 }
@@ -96,6 +102,13 @@ function events() {
   if (!data.view.log.length) return '';
   return '<section class="panel"><h2>События раунда</h2><div class="log">' +
     data.view.log.slice(-40).reverse().map(line => '<p class="log-item">' + esc(line) + '</p>').join('') + '</div></section>';
+}
+function projectorNews() {
+  const lines = data.view.log;
+  if (!project || !lines.length || data.view.phase !== 'results') return '';
+  const important = [...lines].reverse().find(line => /город разрушен|удар отражён/.test(line)) ?? lines.at(-1);
+  return '<a class="projector-news" href="#events" data-do="jump-events"><strong>Последние события</strong><span>' +
+    esc(important) + '</span><small>Все события · ' + lines.length + '</small></a>';
 }
 function host() {
   const {phase, paused} = data.view;
@@ -192,7 +205,7 @@ function team() {
       '<div class="action-detail stack"><p><strong>' + actions[choice.kind][0] + '.</strong> ' + actions[choice.kind][2] + '</p>' +
       (hasTarget ? '<label>Страна<select id="target">' + targetOptions(choice.target) + '</select></label>' : '') +
       (hasTown ? '<label>Город<select id="city">' + townOptions(towns,choice.city) + '</select></label>' : '') +
-      (choice.kind === 'aid' ? '<label>Сумма<input id="amount" type="number" min="1" value="' + esc(choice.amount) + '"></label>' : '') +
+      (choice.kind === 'aid' ? '<label>Сумма<input id="amount" name="amount" type="number" inputmode="numeric" min="1" value="' + esc(choice.amount ?? '') + '"></label>' : '') +
       (blocked ? '<p class="muted">' + esc(blocked) + '</p>' : '') +
       '<button class="quiet" data-do="add"' + (blocked && choice.kind !== 'aid' ? ' disabled' : '') + '>Добавить действие</button></div><div>' +
       (draft.length ? '<h3>В приказе · ' + draft.length + '</h3>' : '<p class="muted">Приказ пока пуст.</p>') +
@@ -205,17 +218,22 @@ function team() {
 function capture() {
   for (const field of Object.keys(choice)) {
     const element = document.getElementById(field);
-    if (element && element.value !== '') choice[field] = field === 'kind' ? element.value : Number(element.value);
+    if (element && field === 'amount') choice.amount = element.value === '' ? null : Number(element.value);
+    else if (element && element.value !== '') choice[field] = field === 'kind' ? element.value : Number(element.value);
   }
 }
 function draw() {
   const opened = new Set([...app.querySelectorAll('details[open]')].map(element => element.id));
-  const focused = document.activeElement?.id;
+  const focused = document.activeElement;
+  const savedAction = focused?.closest('button[data-do]');
+  const focusedId = focused?.id;
   if (project) app.classList.add('projector');
   app.innerHTML = '<div class="stack">' + status() + (data.role === 0 ? host() : data.role > 0 ? team() : '') +
-    scoreboard() + events() + '</div>';
+    projectorNews() + scoreboard() + '<div id="events" tabindex="-1">' + events() + '</div></div>';
   for (const id of opened) document.getElementById(id)?.setAttribute('open','');
-  if (focused && focused !== 'app') document.getElementById(focused)?.focus({preventScroll:true});
+  if (focusedId && focusedId !== 'app') document.getElementById(focusedId)?.focus({preventScroll:true});
+  else if (savedAction) [...app.querySelectorAll('button[data-do]')].find(button =>
+    ['do','kind','team'].every(attr => button.dataset[attr] === savedAction.dataset[attr]))?.focus({preventScroll:true});
   clock();
 }
 function updateAlliances(state, events) {
@@ -320,6 +338,13 @@ async function command(action, teamId, automatic = false) {
   finally { busy = false; }
 }
 app.addEventListener('click', event => {
+  if (event.target.closest('a[data-do="jump-events"]')) {
+    event.preventDefault();
+    const panel = document.querySelector('#events');
+    panel.focus();
+    panel.scrollIntoView({block:'nearest'});
+    return;
+  }
   const button = event.target.closest('button[data-do]');
   if (button?.dataset.do === 'choose') {
     capture();
@@ -346,19 +371,42 @@ app.addEventListener('submit',event => {
 });
 document.querySelector('#show-rules').onclick = () => dialog.showModal();
 document.querySelector('#hide-rules').onclick = () => dialog.close();
-document.querySelector('#rule-content').innerHTML = '<h3>Цель и старт</h3><p>У страны четыре города с уровнем жизни 50% и 1 000 игровых долларов. ' +
+document.addEventListener('fullscreenchange', () => {
+  const button = document.querySelector('.fullscreen');
+  if (button) button.textContent = document.fullscreenElement ? 'Выйти из полноэкранного режима' : 'На весь экран';
+});
+document.querySelector('.skip').onclick = event => {
+  event.preventDefault();
+  app.focus();
+  app.scrollIntoView({block:'start'});
+};
+document.querySelector('#rule-content').innerHTML = '<nav class="help-nav" aria-label="Разделы справки">' +
+  '<a href="#help-start">Быстрый старт</a><a href="#help-actions">Действия и цены</a><a href="#help-economy">Доход и санкции</a></nav>' +
+  '<h3 id="help-start">Быстрый старт</h3><div class="help-roles"><section><h4>Команда</h4><p>Откройте личную ссылку. ' +
+  'Соберите приказ из карточек действий, проверьте остаток и подтвердите приказ в отведённые пять минут.</p></section>' +
+  '<section><h4>Ведущий</h4><p>Создайте комнату, раздайте десять ссылок и откройте проектор. Держите пульт открытым. ' +
+  'Пауза останавливает таймер, а «Следующая фаза» переводит игру вручную.</p></section>' +
+  '<section><h4>Проектор</h4><p>Откройте публичную ссылку на отдельном экране и нажмите «На весь экран». ' +
+  'Там видны города, экология, готовность команд и события раунда.</p></section></div>' +
+  '<h3>Цель и старт</h3><p>У страны четыре города с уровнем жизни 50% и 1 000 игровых долларов. ' +
   'Побеждает страна с самым высоким средним уровнем жизни по четырём городам. Уничтоженный город считается за 0%. При равенстве победа общая.</p>' +
   '<h3>Как проходит раунд</h3><p>8 минут на переговоры, 5 на приказы, 2 на итоги и 5 на дебаты. На переговоры выходит один посол от страны. ' +
   'Секретарь составляет один приказ от всей команды, до 32 действий. Последний подтверждённый приказ засчитывается. Пустой приказ сохраняет средства. ' +
-  'В дебатах у каждой страны с целыми городами 25 секунд.</p><h3>Действия</h3><table><thead><tr><th>Действие</th><th>Цена</th><th>Результат</th></tr></thead><tbody>' +
+  'В дебатах у каждой страны с целыми городами 25 секунд.</p><h3 id="help-actions">Действия и цены</h3><table><thead><tr><th>Действие</th><th>Цена</th><th>Результат</th></tr></thead><tbody>' +
   Object.entries(actions).map(([kind,[label,cost,description]]) => '<tr><td>' + label + '</td><td>' + (kind === 'aid' ? 'Сумма перевода' : cost) + '</td><td>' + description + '</td></tr>').join('') +
-  '</tbody></table><h3>Доход и санкции</h3><p>Со второго раунда доход равен сумме уровня жизни четырёх городов, умноженной на 2, долю экологии и остаток после санкций. ' +
+  '</tbody></table><h3 id="help-economy">Доход и санкции</h3><p>Со второго раунда доход равен сумме уровня жизни четырёх городов, умноженной на 2, долю экологии и остаток после санкций. ' +
   'При экологии 80% и штрафе 10% четыре стартовых города приносят 400 × 0,8 × 0,9 = 288. Остаток бюджета переносится.</p>' +
   '<h3>Удары и экология</h3><p>Сначала выполняются покупки и защита, затем удары. Щит расходуется на первый удар. Город без щита уничтожается навсегда. ' +
   'Команда без городов продолжает обсуждение, её приказы закрываются. Изменения экологии складываются, затем значение ограничивается диапазоном 0–100%. ' +
   'При 0% экологии победителя нет. При одной стране с целыми городами или отсутствии целых городов партия может завершиться досрочно.</p>' +
   '<h3>Что видят другие страны</h3><p>Публичны уровень жизни, экология, союзы, санкции и события ударов. Бюджет, приказы, щиты, бомбы и разведка доступны только стране и ведущему.</p>' +
   '<p><a href="rules.md" download="Мировое господство — правила.md">Скачать полные правила и сценарий ведущего</a></p>';
+dialog.addEventListener('click', event => {
+  const anchor = event.target.closest('.help-nav a');
+  if (!anchor) return;
+  event.preventDefault();
+  dialog.querySelector(anchor.getAttribute('href'))?.scrollIntoView({block:'start'});
+});
 if (room) {
   load();
   setInterval(load,2200);
