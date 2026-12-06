@@ -1,0 +1,319 @@
+import {url, publishableKey} from './config.mjs';
+import {actions, advance, countries, createGame, living, phaseLabels, price, publicView, validate} from './game.mjs';
+
+const app = document.querySelector('#app');
+const dialog = document.querySelector('#rules');
+const params = new URLSearchParams(location.hash.slice(1));
+const room = params.get('room');
+const key = params.get('key') ?? '';
+const project = params.has('projector');
+let data, version, clockOffset = 0, busy = false, polling = false, draft = [], draftRound;
+let choice = {kind:'grow',target:0,city:0,amount:50,diplomat:0};
+const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
+const money = value => Number(value).toLocaleString('ru-RU');
+const secret = bytes => Array.from(crypto.getRandomValues(new Uint8Array(bytes)), byte => byte.toString(16).padStart(2,'0')).join('');
+const link = (code, credential, screen = false) => new URL('#' + new URLSearchParams({
+  room:code, ...(credential ? {key:credential} : {}), ...(screen ? {projector:'1'} : {}),
+}), location.href).href;
+const meter = (value, css = '') => '<div class="meter ' + css + '"><span style="--value:' + Math.max(0,Math.min(100,Number(value)||0)) + '%"></span></div>';
+const readDraft = storageKey => {
+  try { const saved = sessionStorage.getItem(storageKey); return saved ? JSON.parse(saved) : null; }
+  catch { return null; }
+};
+const draftKey = () => 'summit:' + room + ':' + data.role + ':' + data.view.session + ':' + data.view.round;
+const saveDraft = () => sessionStorage.setItem(draftKey(),JSON.stringify(draft));
+
+async function rpc(op, payload = {}, code = room, token = key) {
+  if (!publishableKey) throw new Error('Для общей комнаты требуется настройка Supabase.');
+  const response = await fetch(url + '/rest/v1/rpc/school_summit_room', {
+    method:'POST', headers:{apikey:publishableKey,'Content-Type':'application/json'},
+    body:JSON.stringify({op,room_code:code,access_key:token,payload}),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.message || 'Ошибка соединения.');
+  return result;
+}
+let noticeTimer;
+function notice(message) {
+  const box = document.querySelector('#notice');
+  box.textContent = message;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { box.textContent = ''; },5500);
+}
+function remaining() {
+  const {paused,deadline} = data?.view ?? {};
+  return paused ?? (deadline ? Math.max(0,deadline-Date.now()-clockOffset) : null);
+}
+function clock() {
+  const display = document.querySelector('.timer');
+  const left = remaining();
+  if (!display || left === null) return;
+  const seconds = Math.ceil(left/1000);
+  display.textContent = String(Math.floor(seconds/60)).padStart(2,'0') + ':' + String(seconds%60).padStart(2,'0');
+  const turn = document.querySelector('#live-slot');
+  if (turn && data.view.phase === 'debate') {
+    const speakers = data.view.countries.filter(living);
+    const slot = Math.max(0,Math.floor((300000-left)/25000));
+    turn.textContent = speakers[slot] ? 'Слово стране «' + speakers[slot].name + '»' : 'Выступления завершены';
+  } else if (turn && data.view.phase === 'talks') {
+    turn.textContent = 'Окно переговоров ' + (left > 240000 ? '1' : '2') + ' из 2';
+  }
+}
+function landing() {
+  app.innerHTML = '<div class="layout landing"><section class="stack"><p class="eyebrow">Школьный дипломатический саммит</p><h1>Мировое<br>господство</h1><p class="muted">10 стран. 6 раундов. Общая экология.</p>' +
+    '<svg class="landing-art" viewBox="0 0 400 150" aria-hidden="true"><path d="M25 121 97 55l66 29 49-64 71 59 95-28M25 121l138-37 124 44 91-77M97 55l115-35 75 108M163 84l120-5 4 49"/><circle cx="25" cy="121" r="6"/><circle cx="97" cy="55" r="6"/><circle cx="163" cy="84" r="8"/><circle cx="212" cy="20" r="6"/><circle cx="283" cy="79" r="6"/><circle cx="287" cy="128" r="6"/><circle cx="378" cy="51" r="6"/></svg></section>' +
+    '<div class="stack"><section class="panel stack"><h2>Ведущему</h2><p class="muted">Создайте комнату и раздайте десять ссылок командам.</p><button data-do="create">Создать комнату</button></section>' +
+    '<form class="panel stack" id="join"><h2>Войти в комнату</h2><label>Код комнаты<input name="room" required maxlength="8" pattern="[0-9A-Fa-f]{8}" placeholder="Например, A32F6B90"></label><label>Код команды или ведущего<input name="key" type="password" maxlength="48" autocomplete="off" placeholder="Для проектора оставьте пустым"></label><button>Открыть комнату</button></form></div></div>';
+}
+function status() {
+  const game = data.view;
+  const first = game.phase === 'lobby' ? 'Подготовка' : 'Раунд ' + game.round + ' из 6';
+  return '<div class="status stack"><div class="row spread"><div class="stack"><p class="eyebrow">' + first + ' · ' + esc(room) + '</p><h1>' +
+    phaseLabels[game.phase] + '</h1><p class="muted" id="live-slot"></p></div>' +
+    (game.deadline ? '<div><div class="timer"></div>' + (game.paused !== null ? '<p class="muted">Пауза</p>' : '') + '</div>' : '') +
+    '</div><div class="row spread"><strong>Экология мира</strong><span class="mono">' + game.ecology + '%</span></div>' + meter(game.ecology,'eco') + '</div>';
+}
+const accents = ['#9ae3c7','#c7b9ff','#a2d4ff','#ffcc87','#ffc0bb','#98e4ee','#d7ec9b','#e2b3ec','#b1c2ff','#e1b794'];
+function scoreboard() {
+  const {countries: list, ecology, phase, alliances, sanctions} = data.view;
+  const max = Math.max(...list.map(country => country.average));
+  const finals = phase === 'end' ? '<section class="panel"><h2>' + (ecology === 0 || max === 0 ? 'Партия без победителя' : 'Победа · ' +
+    list.filter(country => country.average === max).map(country => esc(country.name)).join(', ')) + '</h2></section>' : '';
+  return finals + '<div class="cards">' + list.map((country,id) => '<section class="panel card stack" style="--accent:' + accents[id] + '"><h3>' +
+    esc(country.name) + '</h3><div class="percent">' + country.average + '%</div><div class="dots" aria-label="Уровень жизни городов">' +
+    country.cities.map((city,index) => '<span title="Город ' + (index+1) + '" class="dot' + (!city.life ? ' dead' : '') + '">' + (city.life || '×') + '</span>').join('') +
+    '</div><p class="muted">' + (phase === 'orders' ? ((data.ready ?? []).includes(id) ? 'Приказ сдан' : !living(country) ? 'Города потеряны' : 'Готовит приказ') :
+      phase === 'end' ? 'Итоговый уровень жизни' : 'Следующий доход ' + money(country.income)) + '</p></section>').join('') + '</div>' +
+    (alliances.length ? '<p class="muted">Союзы · ' + alliances.map(([a,b]) => esc(list[a].name) + ' и ' + esc(list[b].name)).join(' · ') + '</p>' : '') +
+    (sanctions.length ? '<details class="panel" id="sanctions"><summary>Действующие санкции</summary>' +
+      sanctions.map(([a,b]) => '<p>' + esc(list[a].name) + ' → ' + esc(list[b].name) + '</p>').join('') + '</details>' : '');
+}
+function events() {
+  if (!data.view.log.length) return '';
+  return '<section class="panel"><h2>События раунда</h2><div class="log">' +
+    data.view.log.slice(-40).reverse().map(line => '<p class="log-item">' + esc(line) + '</p>').join('') + '</div></section>';
+}
+function host() {
+  const {phase, paused} = data.view;
+  return '<section class="panel stack"><div class="row"><button data-do="advance"' + (phase === 'end' ? ' disabled' : '') + '>' +
+    (phase === 'lobby' ? 'Начать игру' : 'Следующая фаза') + '</button>' +
+    (data.view.deadline ? '<button class="quiet" data-do="pause">' + (paused === null ? 'Пауза' : 'Продолжить') + '</button>' : '') +
+    '<a href="' + esc(link(room,'',true)) + '" target="_blank" rel="noopener">Открыть проектор</a>' +
+    '<button class="quiet" data-do="reset">Сбросить партию</button></div>' +
+    '<p class="muted">Оставьте пульт ведущего открытым, чтобы фазы сменялись по таймеру.</p></section>' +
+    '<details class="panel" id="host-links"><summary>Личные ссылки команд</summary><div class="columns">' +
+    data.teamKeys.map((teamKey,id) => '<button class="quiet" data-do="copy" data-team="' + id + '">' + countries[id] + ' · копировать</button>').join('') +
+    '</div></details><details class="panel" id="host-orders"><summary>Приказы ведущего · ' + Object.keys(data.orders).length + '</summary>' +
+    Object.entries(data.orders).map(([id,order]) => '<p>' + countries[id] + ' · ' + order.map(item => esc(actionText(item))).join(', ') + (order.length ? '' : 'пустой приказ') + '</p>').join('') +
+    '</details>';
+}
+const options = (values, selected) => values.map(([value,label]) =>
+  '<option value="' + esc(value) + '"' + (String(value) === String(selected) ? ' selected' : '') + '>' + esc(label) + '</option>').join('');
+const targetOptions = selected => options(countries.map((name,id) => [id,name]).filter(([id]) => id !== data.role-1),selected);
+const townOptions = (list, selected) => options(list.map((city,id) => [id,'Город ' + (id+1) + ' · ' + city.life + '%']).filter(([id]) => list[id].life),selected);
+function actionText(item) {
+  if (!item || !Object.hasOwn(actions,item.kind)) return 'Неизвестное действие';
+  return actions[item.kind][0] + (Number.isInteger(item.target) ? ' · ' + (countries[item.target] ?? 'неизвестная страна') : '') +
+    (Number.isInteger(item.city) ? ' · город ' + (item.city+1) : '') + ' · ' + (price(item) ? money(price(item)) : '0');
+}
+function diplomacy() {
+  const id = data.role-1;
+  const windowNo = remaining() > 240000 ? 1 : 2;
+  const present = data.diplomacy ?? [];
+  const list = present.flatMap(item => {
+    const received = item.to === id, other = received ? item.from : item.to;
+    if (item.event === 'meet' && item.window === windowNo) {
+      const accepted = present.some(entry => entry.event === 'accept' && entry.window === windowNo && entry.from === item.to && entry.to === item.from);
+      if (accepted) return '<p>Встреча подтверждена · ' + countries[other] + '</p>';
+      return received ? '<p>' + countries[other] + ' приглашает на встречу <button data-do="accept" data-team="' + other + '">Принять</button></p>' :
+        '<p>Приглашение отправлено · ' + countries[other] + '</p>';
+    }
+    if (item.event === 'ally') return received ? '<p>' + countries[other] + ' предлагает союз <button data-do="confirm" data-team="' + other + '">Принять</button></p>' :
+      '<p>Предложение союза отправлено · ' + countries[other] + '</p>';
+    return [];
+  }).join('');
+  return '<section class="panel stack"><h2>Дипломатия</h2><p class="muted">После подтверждения послы встречаются в зале. Союз фиксирует договорённость и действует до разрыва.</p>' +
+    '<label>Страна<select id="diplomat">' + targetOptions(choice.diplomat) + '</select></label><div class="row">' +
+    '<button data-do="meet">Пригласить посла</button><button class="quiet" data-do="ally">Предложить союз</button>' +
+    '<button class="quiet" data-do="break">Разорвать союз</button></div>' + list + '</section>';
+}
+function team() {
+  const {team:own,view:game} = data;
+  choice.target = choice.target === data.role-1 ? (choice.target+1)%10 : choice.target;
+  const id = data.role-1;
+  const editable = living(own) && ['talks','orders'].includes(game.phase);
+  const hasTarget = ['strike','aid','intel','sanction','lift'].includes(choice.kind);
+  const hasTown = ['shield','strike','grow'].includes(choice.kind);
+  const towns = choice.kind === 'strike' ? game.countries[choice.target].cities : own.cities;
+  const sent = (data.ready ?? []).includes(id);
+  return '<div class="layout"><section class="panel stack"><h2>Страна «' + esc(own.name) + '»</h2><div class="row spread"><span>Бюджет</span><strong class="mono">' +
+    money(own.cash) + '</strong></div><div class="columns">' + own.cities.map((city,i) => '<p>Город ' + (i+1) + ' · ' + city.life + '%' +
+    (city.shield ? ' · щит' : '') + '</p>').join('') + '</div><p>Технология · ' + (own.tech ? 'открыта в раунде ' + own.tech : 'закрыта') +
+    '</p><p>Готовых бомб · ' + own.bombs.filter(round => round <= game.round).length + ' из ' + own.bombs.length + '</p>' +
+    own.intel.map(line => '<p class="muted">' + esc(line) + '</p>').join('') + '</section>' +
+    (editable ? '<section class="panel stack"><div class="row spread"><h2>Тайный приказ</h2><span class="muted">Расходы ' +
+      money(draft.reduce((sum,item) => sum + price(item),0)) + '</span></div><label>Действие<select id="kind">' +
+      options(Object.entries(actions).map(([kind,[label]]) => [kind,label]),choice.kind) + '</select></label><p class="muted">' + actions[choice.kind][2] + '</p>' +
+      (hasTarget ? '<label>Страна<select id="target">' + targetOptions(choice.target) + '</select></label>' : '') +
+      (hasTown ? '<label>Город<select id="city">' + townOptions(towns,choice.city) + '</select></label>' : '') +
+      (choice.kind === 'aid' ? '<label>Сумма<input id="amount" type="number" min="1" value="' + esc(choice.amount) + '"></label>' : '') +
+      '<button class="quiet" data-do="add">Добавить действие</button><div>' +
+      draft.map((item,index) => '<div class="row spread order-item"><span>' + esc(actionText(item)) +
+      '</span><button aria-label="Убрать действие ' + (index+1) + '" class="quiet" data-do="remove" data-team="' + index + '">Убрать</button></div>').join('') +
+      '</div>' + (game.phase === 'orders' ? '<button data-do="submit">' + (sent ? 'Обновить сданный приказ' : 'Подтвердить приказ') +
+      '</button>' + (sent ? '<p class="muted">Приказ принят. Изменения вступят в силу после повторного подтверждения.</p>' : '') :
+      '<p class="muted">Черновик можно подтвердить в фазе приказов.</p>') + '</section>' : '') +
+    (game.phase === 'talks' ? diplomacy() : '') + '</div>';
+}
+function capture() {
+  for (const field of Object.keys(choice)) {
+    const element = document.getElementById(field);
+    if (element && element.value !== '') choice[field] = field === 'kind' ? element.value : Number(element.value);
+  }
+}
+function draw() {
+  const opened = new Set([...app.querySelectorAll('details[open]')].map(element => element.id));
+  const focused = document.activeElement?.id;
+  if (project) app.classList.add('projector');
+  app.innerHTML = '<div class="stack">' + status() + (data.role === 0 ? host() : data.role > 0 ? team() : '') +
+    scoreboard() + events() + '</div>';
+  for (const id of opened) document.getElementById(id)?.setAttribute('open','');
+  if (focused && focused !== 'app') document.getElementById(focused)?.focus({preventScroll:true});
+  clock();
+}
+function updateAlliances(state, events) {
+  for (const {from,to,event} of events ?? []) {
+    if (event === 'confirm' && !state.alliances.some(pair => pair.includes(from) && pair.includes(to))) state.alliances.push([from,to]);
+    if (event === 'break') state.alliances = state.alliances.filter(pair => !(pair.includes(from) && pair.includes(to)));
+  }
+}
+async function load() {
+  if (polling) return;
+  polling = true;
+  try {
+    const fresh = await rpc('view');
+    clockOffset = fresh.now-Date.now();
+    const windowNo = (fresh.view.paused ?? fresh.view.deadline-fresh.now) > 240000 ? 1 : 2;
+    const signature = JSON.stringify([fresh.view,fresh.ready,fresh.diplomacy,fresh.team,fresh.role === 0 ? fresh.revision : null,windowNo]);
+    if (data) capture();
+    data = fresh;
+    if (data.role > 0 && draftRound !== draftKey()) {
+      draftRound = draftKey();
+      draft = readDraft(draftKey()) ?? data.order ?? [];
+    }
+    if (version !== signature) { version = signature; draw(); }
+    else clock();
+  } catch (error) {
+    if (!data) app.innerHTML = '<section class="panel stack"><h2>Комната недоступна</h2><p>' + esc(error.message) + '</p><a href="./">К входу</a></section>';
+    else notice('Связь с комнатой потеряна. Повторяем подключение.');
+  } finally { polling = false; }
+}
+function gameForTeam() {
+  const game = structuredClone(data.view);
+  game.countries[data.role-1] = data.team;
+  return game;
+}
+async function command(action, teamId, automatic = false) {
+  if (busy) return;
+  busy = true;
+  try {
+    if (action === 'create') {
+      const state = createGame(), credential = secret(24), code = secret(4).toUpperCase();
+      await rpc('create',{state,visible:publicView(state),teamKeys:countries.map(() => secret(24))},code,credential);
+      location.href = link(code,credential);
+      location.reload();
+      return;
+    }
+    if (action === 'copy') {
+      const invite = link(room,data.teamKeys[teamId]);
+      try { await navigator.clipboard.writeText(invite); notice('Ссылка команды скопирована.'); }
+      catch { window.prompt('Ссылка команды',invite); }
+      return;
+    }
+    if (action === 'add' || action === 'remove') {
+      capture();
+      if (action === 'remove') draft.splice(teamId,1);
+      else {
+        const fields = {
+          grow:['city'],shield:['city'],tech:[],bomb:[],eco:[],strike:['target','city'],
+          intel:['target'],sanction:['target'],lift:['target'],aid:['target','amount'],
+        };
+        const item = {kind:choice.kind};
+        for (const field of fields[choice.kind]) item[field] = choice[field];
+        const candidate = [...draft,item];
+        validate(gameForTeam(),data.role-1,candidate);
+        draft = candidate;
+      }
+      saveDraft(); draw(); return;
+    }
+    if (action === 'submit') {
+      validate(gameForTeam(),data.role-1,draft);
+      await rpc('submit',{round:data.view.round,order:draft});
+      notice('Приказ принят.');
+    } else if (['meet','accept','ally','confirm','break'].includes(action)) {
+      const target = teamId ?? Number(document.querySelector('#diplomat').value);
+      await rpc('diplomacy',{target,event:action});
+      notice('Действие принято.');
+    } else {
+      const latest = await rpc('view');
+      if (automatic && (latest.view.paused !== null || !latest.view.deadline || latest.view.deadline > latest.now)) return;
+      const reset = action === 'reset';
+      if (reset && !window.confirm('Сбросить города, бюджет, экологию и приказы этой комнаты?')) return;
+      const state = reset ? createGame() : latest.state;
+      if (!state) return;
+      if (action === 'advance') {
+        updateAlliances(state,latest.diplomacy);
+        advance(state,latest.orders,latest.now);
+      } else if (action === 'pause') {
+        if (state.paused === null) state.paused = Math.max(0,state.deadline-latest.now);
+        else { state.deadline = latest.now+state.paused; state.paused = null; }
+      }
+      await rpc('save',{
+        state,visible:publicView(state),revision:latest.revision,reset:reset || (state.phase === 'talks' && action === 'advance'),
+      });
+    }
+    await load();
+  } catch (error) { notice(error.message); }
+  finally { busy = false; }
+}
+app.addEventListener('click', event => {
+  const button = event.target.closest('button[data-do]');
+  if (button) command(button.dataset.do, button.dataset.team === undefined ? undefined : Number(button.dataset.team));
+});
+app.addEventListener('change', event => {
+  if (Object.hasOwn(choice,event.target.id)) {
+    capture();
+    if (['kind','target'].includes(event.target.id)) draw();
+  }
+});
+app.addEventListener('submit',event => {
+  if (event.target.id !== 'join') return;
+  event.preventDefault();
+  const form = new FormData(event.target);
+  const credential = form.get('key').trim();
+  location.href = link(form.get('room').trim().toUpperCase(),credential,!credential);
+  location.reload();
+});
+document.querySelector('#show-rules').onclick = () => dialog.showModal();
+document.querySelector('#hide-rules').onclick = () => dialog.close();
+document.querySelector('#rule-content').innerHTML = '<h3>Цель и старт</h3><p>У страны четыре города с уровнем жизни 50% и 1 000 игровых долларов. ' +
+  'Побеждает страна с самым высоким средним уровнем жизни по четырём городам. Уничтоженный город считается за 0%. При равенстве победа общая.</p>' +
+  '<h3>Как проходит раунд</h3><p>8 минут на переговоры, 5 на приказы, 2 на итоги и 5 на дебаты. На переговоры выходит один посол от страны. ' +
+  'Секретарь составляет один приказ от всей команды, до 32 действий. Последний подтверждённый приказ засчитывается. Пустой приказ сохраняет средства. ' +
+  'В дебатах у каждой страны с целыми городами 25 секунд.</p><h3>Действия</h3><table><thead><tr><th>Действие</th><th>Цена</th><th>Результат</th></tr></thead><tbody>' +
+  Object.entries(actions).map(([kind,[label,cost,description]]) => '<tr><td>' + label + '</td><td>' + (kind === 'aid' ? 'Сумма перевода' : cost) + '</td><td>' + description + '</td></tr>').join('') +
+  '</tbody></table><h3>Доход и санкции</h3><p>Со второго раунда доход равен сумме уровня жизни четырёх городов, умноженной на 2, долю экологии и остаток после санкций. ' +
+  'При экологии 80% и штрафе 10% четыре стартовых города приносят 400 × 0,8 × 0,9 = 288. Остаток бюджета переносится.</p>' +
+  '<h3>Удары и экология</h3><p>Сначала выполняются покупки и защита, затем удары. Щит расходуется на первый удар. Город без щита уничтожается навсегда. ' +
+  'Команда без городов продолжает обсуждение, её приказы закрываются. Изменения экологии складываются, затем значение ограничивается диапазоном 0–100%. ' +
+  'При 0% экологии победителя нет. При одной стране с целыми городами или отсутствии целых городов партия может завершиться досрочно.</p>' +
+  '<h3>Что видят другие страны</h3><p>Публичны уровень жизни, экология, союзы, санкции и события ударов. Бюджет, приказы, щиты, бомбы и разведка доступны только стране и ведущему.</p>' +
+  '<p><a href="rules.md" target="_blank" rel="noopener">Полные правила и сценарий ведущего</a></p>';
+if (room) {
+  load();
+  setInterval(load,2200);
+  setInterval(() => {
+    clock();
+    if (data?.role === 0 && data.view.paused === null && remaining() === 0) command('advance',undefined,true);
+  },300);
+} else landing();

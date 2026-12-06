@@ -1,0 +1,180 @@
+export const countries = ['Аврора','Бореалия','Вега','Гелиос','Дельта','Зенит','Ирида','Кварц','Лира','Орион'];
+export const actions = {
+  grow: ['Развить город',150,'+10 п. п. жизни, максимум 100%'],
+  shield: ['Поставить щит',300,'Защита с этого раунда от одного удара'],
+  tech: ['Открыть ядерную технологию',150,'Бомбы доступны со следующего раунда. Экология −3 п. п.'],
+  bomb: ['Произвести бомбу',150,'Готова со следующего раунда. Экология −2 п. п.'],
+  strike: ['Запустить бомбу',0,'Расходует готовую бомбу. Экология −4 п. п. при любом исходе'],
+  eco: ['Экопрограмма',50,'Экология +3 п. п.'],
+  intel: ['Разведка',100,'Бюджет и арсенал цели после итогов'],
+  sanction: ['Ввести санкции',0,'−10% к доходу цели до отмены, общий предел −60%'],
+  lift: ['Снять санкции',0,'Снимает собственные санкции'],
+  aid: ['Финансовая помощь',0,'Тайный перевод после списания расходов'],
+};
+export const durations = { talks: 480, orders: 300, results: 120, debate: 300 };
+export const phaseLabels = { lobby:'Сбор команд', talks:'Переговоры', orders:'Приказы', results:'Итоги раунда', debate:'Дебаты', end:'Финал' };
+export const average = country => country.cities.reduce((sum, city) => sum + city.life, 0) / 4;
+export const living = country => country.cities.some(city => city.life > 0);
+export const price = item => item.kind === 'aid' ? item.amount : actions[item.kind]?.[1];
+export const income = (game, id) => {
+  const sanction = Math.min(6, game.sanctions.filter(([, target]) => target === id).length);
+  return Math.floor(average(game.countries[id]) * 8 * game.ecology * (10-sanction) / 1000);
+};
+export function createGame() {
+  return {
+    session:crypto.randomUUID(), round:1, phase:'lobby', deadline:null, paused:null, ecology:100, sanctions:[], alliances:[], log:[], final:false,
+    countries:countries.map(name => ({
+      name, cash:1000, tech:0, bombs:[], intel:[],
+      cities:Array.from({length:4}, () => ({life:50, shield:false})),
+    })),
+  };
+}
+export function validate(game, id, order) {
+  const error = message => { throw new Error(message); };
+  if (!Array.isArray(order) || order.length > 32) error('В приказе допускается до 32 действий.');
+  const country = game.countries[id];
+  if (!country || (!living(country) && order.length)) error('У страны нет действующих городов.');
+  const cities = country.cities.map(city => ({...city}));
+  const changes = new Set(), intelligence = new Set();
+  let spent = 0, programs = 0, technology = country.tech, newBombs = 0, strikes = 0;
+  for (const item of order) {
+    if (!item || !Object.hasOwn(actions, item.kind)) error('Неизвестное действие.');
+    const {kind, target, city} = item;
+    if (['strike','intel','sanction','lift','aid'].includes(kind) &&
+      (!Number.isInteger(target) || !game.countries[target] || target === id)) error('Выберите другую страну.');
+    if (kind === 'aid' && (!Number.isSafeInteger(item.amount) || item.amount <= 0)) error('Введите целую положительную сумму.');
+    spent += price(item);
+    if (spent > country.cash) error('Не хватает денег.');
+    switch (kind) {
+      case 'grow':
+      case 'shield':
+        if (!Number.isInteger(city) || !cities[city]?.life) error('Выберите целый город.');
+        if (kind === 'grow') {
+          if (cities[city].life >= 100) error('Город уже развит на 100%.');
+          cities[city].life += 10;
+        } else {
+          if (cities[city].shield) error('У города уже есть щит.');
+          cities[city].shield = true;
+        }
+        break;
+      case 'tech':
+        if (technology) error('Технология уже открыта или внесена в приказ.');
+        technology = game.round;
+        break;
+      case 'bomb':
+        if (!country.tech || country.tech >= game.round) error('Производство доступно в раунде после открытия технологии.');
+        if (++newBombs + country.bombs.length > 8) error('В арсенале может быть до восьми бомб.');
+        break;
+      case 'strike':
+        if (!Number.isInteger(city) || !game.countries[target].cities[city]?.life) error('Выберите целый город другой страны.');
+        if (++strikes > country.bombs.filter(round => round <= game.round).length) error('Не хватает готовых бомб.');
+        break;
+      case 'eco':
+        if (++programs > 8) error('До восьми экопрограмм за раунд.');
+        break;
+      case 'intel':
+        if (intelligence.has(target)) error('Эту страну уже разведывают в данном приказе.');
+        intelligence.add(target);
+        break;
+      case 'sanction':
+      case 'lift': {
+        const active = game.sanctions.some(([source, destination]) => source === id && destination === target);
+        if (changes.has(target) || (kind === 'sanction' ? active : !active)) error('Это изменение санкций сейчас недоступно.');
+        changes.add(target);
+        break;
+      }
+    }
+  }
+  return spent;
+}
+export function resolve(game, orders) {
+  const strikes = [], surveys = [];
+  let ecology = game.ecology;
+  game.log = [];
+  for (const [id, country] of game.countries.entries()) {
+    const order = Object.hasOwn(orders, id) ? orders[id] : [];
+    country.intel = [];
+    try { country.cash -= validate(game, id, order); }
+    catch (error) {
+      country.intel.push('Приказ отклонён. ' + error.message);
+      continue;
+    }
+  }
+  // Incoming aid and simultaneous changes never affect the budget validation of another order.
+  const transfers = [];
+  for (const [id, country] of game.countries.entries()) {
+    if (country.intel.length) continue;
+    const report = message => game.log.push(country.name + ' · ' + message);
+    for (const {kind,target,city,amount} of orders[id] ?? []) {
+      const other = game.countries[target];
+      switch (kind) {
+        case 'grow':
+          country.cities[city].life += 10;
+          report('развитие города ' + (city+1));
+          break;
+        case 'shield': country.cities[city].shield = true; break;
+        case 'tech': country.tech = game.round; ecology -= 3; break;
+        case 'bomb': country.bombs.push(game.round+1); ecology -= 2; break;
+        case 'eco': ecology += 3; break;
+        case 'intel': surveys.push([id,target]); break;
+        case 'aid': transfers.push([target,amount]); break;
+        case 'strike':
+          strikes.push([id,target,city]);
+          country.bombs.splice(country.bombs.findIndex(round => round <= game.round),1);
+          ecology -= 4;
+          break;
+        case 'sanction':
+          game.sanctions.push([id,target]);
+          report('санкции против ' + other.name);
+          break;
+        case 'lift':
+          game.sanctions = game.sanctions.filter(([source,destination]) => source !== id || destination !== target);
+          report('санкции сняты · ' + other.name);
+          break;
+      }
+    }
+  }
+  for (const [target,amount] of transfers) game.countries[target].cash += amount;
+  for (const [source,target,index] of strikes) {
+    const country = game.countries[target], city = country.cities[index];
+    const outcome = city.shield ? 'удар отражён' : city.life ? 'город разрушен' : 'город уже разрушен';
+    if (city.shield) city.shield = false;
+    else city.life = 0;
+    game.log.push(game.countries[source].name + ' → ' + country.name + ', город ' + (index+1) + ' · ' + outcome);
+  }
+  for (const [source,target] of surveys) {
+    const country = game.countries[target];
+    game.countries[source].intel.push(country.name + ' · бюджет ' + country.cash + ', бомб ' + country.bombs.length +
+      ', готовы ' + country.bombs.filter(round => round <= game.round).length);
+  }
+  game.ecology = Math.max(0, Math.min(100, ecology));
+  game.final = game.ecology === 0 || game.countries.filter(living).length <= 1 || game.round === 6;
+}
+export function advance(game, orders = {}, now = Date.now()) {
+  switch (game.phase) {
+    case 'lobby': game.phase = 'talks'; break;
+    case 'talks': game.phase = 'orders'; break;
+    case 'orders': resolve(game, orders); game.phase = 'results'; break;
+    case 'results': game.phase = game.ecology === 0 || game.countries.filter(living).length <= 1 ? 'end' : 'debate'; break;
+    case 'debate':
+      if (game.final) game.phase = 'end';
+      else {
+        game.round++;
+        game.phase = 'talks';
+        game.countries.forEach((country,id) => { country.cash += income(game,id); });
+      }
+      break;
+  }
+  game.paused = null;
+  game.deadline = durations[game.phase] ? now + 1000 * durations[game.phase] : null;
+}
+export function publicView(game) {
+  const {session,round,phase,deadline,paused,ecology,sanctions,alliances,log,final} = game;
+  return {
+    session,round,phase,deadline,paused,ecology,sanctions,alliances,log,final,
+    countries:game.countries.map((country,id) => ({
+      name:country.name, income:income(game,id), average:average(country),
+      cities:country.cities.map(({life}) => ({life})),
+    })),
+  };
+}
