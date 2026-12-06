@@ -102,6 +102,12 @@ input,select {
   font: 600 clamp(.93rem,2vw,1.23rem)/1.4 var(--book);
 }
 .chronicle-gate .panel { padding: clamp(.85rem,2.4vw,1.45rem); }
+.chronicle-gate section.panel { text-align: center; }
+.chronicle-gate section.panel p {
+  justify-self: center;
+  max-inline-size: 34ch;
+  text-wrap: balance;
+}
 .chronicle-gate .panel h2,.team-order h2 { font-family: var(--book); font-size: 1.55rem; }
 .atlas-cover {
   display: block;
@@ -285,4 +291,10 @@ dialog:not(#invite-qr) a,.help-roles h4 { color: #405333; }
   .team-order .action-groups { grid-template-columns:1fr; }
   .team-order .action-group>div { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .team-order .action-group h3 { min-height:unset; }
+}
+@media(max-width:520px){
+  #rule-content table { table-layout: fixed; }
+  #rule-content :is(th,td) { overflow-wrap: anywhere; }
+  #rule-content th:first-child { width: 31%; }
+  #rule-content th:nth-child(2) { width: 19%; }
 }
