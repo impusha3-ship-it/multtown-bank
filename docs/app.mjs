@@ -6,11 +6,8 @@ import {report} from './report.mjs';
 
 const app = document.querySelector('#app');
 const dialog = document.querySelector('#rules');
-const params = new URLSearchParams(location.hash.slice(1));
-const room = params.get('room');
-const key = params.get('key') ?? '';
-const project = params.has('projector');
-let data, version, clockOffset = 0, busy = false, polling = false, draft = [], draftRound, previous;
+let room, key, project, activeHash = null, routeVersion = 0, pendingRoute = null;
+let data, version, clockOffset = 0, busy = false, draft = [], draftRound, previous;
 let choice = {kind:'grow',target:0,city:0,amount:50,diplomat:0};
 let selectedLocal = 0, selectedWorld = null;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
@@ -84,6 +81,29 @@ function landing() {
     atlasCover() + '</section>' +
     '<div class="stack"><section class="panel stack"><h2>Ведущему</h2><p class="muted">Создайте комнату и раздайте десять ссылок командам.</p><button data-do="create">Создать комнату</button></section>' +
     '<form class="panel stack" id="join"><h2>Войти в комнату</h2><label>Код комнаты<input name="room" required maxlength="8" pattern="[0-9A-Fa-f]{8}" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="Например, A32F6B90"></label><label>Код команды или ведущего<input name="key" type="password" maxlength="48" autocomplete="off" spellcheck="false" aria-describedby="join-note"></label><p class="muted" id="join-note">Для проектора достаточно кода комнаты. Команда может войти по личной ссылке от ведущего.</p><button>Открыть комнату</button></form></div></div>';
+}
+function syncLocation() {
+  if (activeHash === location.hash) return;
+  activeHash = location.hash;
+  routeVersion++;
+  const params = new URLSearchParams(activeHash.slice(1));
+  room = params.get('room');
+  key = params.get('key') ?? '';
+  project = params.has('projector');
+  app.classList.toggle('projector',project);
+  data = version = draftRound = previous = undefined;
+  draft = [];
+  selectedLocal = 0;
+  selectedWorld = null;
+  if (room) {
+    app.innerHTML = '<p class="muted" role="status">Подключаемся к игровой комнате…</p>';
+    load();
+  } else landing();
+  window.scrollTo(0,0);
+}
+function openRoom(destination) {
+  window.history.pushState(null,'',destination);
+  syncLocation();
 }
 function status() {
   const game = data.view;
@@ -270,7 +290,6 @@ function draw() {
   const focused = document.activeElement;
   const savedAction = focused?.closest('button[data-do]');
   const focusedId = focused?.id;
-  if (project) app.classList.add('projector');
   const atlas = (data.view.phase === 'end' && !data.view.practice) ? '' : worldAtlas(data.view,{
     chosen:selectedWorld,previous:previous?.view,ready:data.ready ?? [],connected:data.connected,projector:project,
   });
@@ -298,10 +317,12 @@ function updateAlliances(state, events) {
   }
 }
 async function load() {
-  if (polling) return;
-  polling = true;
+  const requestRoute = routeVersion;
+  if (!room || pendingRoute === requestRoute) return;
+  pendingRoute = requestRoute;
   try {
     const fresh = await rpc('view');
+    if (requestRoute !== routeVersion) return;
     clockOffset = fresh.now-Date.now();
     const windowNo = (fresh.view.paused ?? fresh.view.deadline-fresh.now) > 240000 ? 1 : 2;
     const signature = JSON.stringify([fresh.view,fresh.ready,fresh.connected,fresh.diplomacy,fresh.team,fresh.role === 0 ? fresh.revision : null,windowNo]);
@@ -315,10 +336,13 @@ async function load() {
     if (version !== signature) { version = signature; draw(); previous = null; }
     else clock();
   } catch (error) {
+    if (requestRoute !== routeVersion) return;
     if (!data) app.innerHTML = '<section class="panel stack"><h2>Комната недоступна</h2><p>' + esc(error.message) +
       '</p><div class="row"><button data-do="retry-room">Повторить подключение</button><a href="./">К входу</a></div></section>';
     else notice('Связь с комнатой потеряна. Повторяем подключение.');
-  } finally { polling = false; }
+  } finally {
+    if (pendingRoute === requestRoute) pendingRoute = null;
+  }
 }
 function gameForTeam() {
   const game = structuredClone(data.view);
@@ -360,10 +384,10 @@ async function command(action, teamId, automatic = false) {
       return;
     }
     if (action === 'create') {
+      const requestRoute = routeVersion;
       const state = createGame(), credential = secret(24), code = secret(4).toUpperCase();
       await rpc('create',{state,visible:publicView(state),teamKeys:countries.map(() => secret(24))},code,credential);
-      location.href = link(code,credential);
-      location.reload();
+      if (requestRoute === routeVersion) openRoom(link(code,credential));
       return;
     }
     if (action === 'copy') {
@@ -440,7 +464,7 @@ app.addEventListener('click', event => {
   const action = button?.dataset.do;
   const index = Number(button?.dataset.team);
   if (action === 'retry-room') {
-    if (!polling) {
+    if (pendingRoute !== routeVersion) {
       button.disabled = true;
       button.textContent = 'Подключаемся…';
     }
@@ -492,8 +516,7 @@ app.addEventListener('submit',event => {
   event.preventDefault();
   const form = new FormData(event.target);
   const credential = form.get('key').trim();
-  location.href = link(form.get('room').trim().toUpperCase(),credential,!credential);
-  location.reload();
+  openRoom(link(form.get('room').trim().toUpperCase(),credential,!credential));
 });
 document.querySelector('#show-rules').onclick = () => dialog.showModal();
 document.querySelector('#hide-rules').onclick = () => dialog.close();
@@ -536,12 +559,11 @@ dialog.addEventListener('click', event => {
   event.preventDefault();
   dialog.querySelector(anchor.getAttribute('href'))?.scrollIntoView({block:'start'});
 });
-if (room) {
-  app.innerHTML = '<p class="muted" role="status">Подключаемся к игровой комнате…</p>';
-  load();
-  setInterval(load,2200);
-  setInterval(() => {
-    clock();
-    if (data?.role === 0 && data.view.paused === null && remaining() === 0) command('advance',undefined,true);
-  },300);
-} else landing();
+window.addEventListener('popstate',syncLocation);
+window.addEventListener('hashchange',syncLocation);
+syncLocation();
+setInterval(load,2200);
+setInterval(() => {
+  clock();
+  if (data?.role === 0 && data.view.paused === null && remaining() === 0) command('advance',undefined,true);
+},300);

@@ -15,4 +15,10 @@
 
 Шрифты Manrope, Literata и IBM Plex Mono загружаются с этого сайта. Лицензии OFL находятся в `docs/fonts`.
 
+После изменений модулей обновите сборку для GitHub Pages:
+
+```sh
+npx --yes esbuild@0.28.2 docs/app.mjs --bundle --splitting --format=esm --minify --outdir=docs/build --out-extension:.js=.mjs --entry-names=app
+```
+
 [Полные правила](docs/rules.md)
