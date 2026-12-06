@@ -96,9 +96,9 @@
   .projector-deck .projector-hud>.status{background:linear-gradient(145deg,#21383a,#192e33);border:1px solid #6c7359;border-radius:.65rem;padding:.65rem;gap:.55rem}
   .projector-deck .status>.row:first-child{display:grid;gap:.52rem;justify-content:stretch;min-width:0}
   .projector-deck .status .eyebrow{font-size:.7rem;line-height:1.35;overflow-wrap:anywhere}
-  .projector-deck .status h1{font-size:clamp(1.05rem,2.1vw,1.83rem);color:#f4ead0;letter-spacing:-.031em}
+  .projector .projector-deck .status h1{font-size:clamp(1.05rem,2.1vw,1.83rem);color:#f4ead0;letter-spacing:-.031em;overflow-wrap:anywhere}
   .projector-deck .status #live-slot{font-size:.77rem}
-  .projector-deck .status .timer{font-size:clamp(2rem,4.55vw,3.8rem)}
+  .projector .projector-deck .status .timer{font-size:clamp(2rem,4.55vw,3.8rem)}
   .projector-deck .status .phase-row{margin-top:0;padding:0;gap:.45rem}
   .projector-deck .status .phase-track li,.projector-deck .status .ready-total{font-size:.68rem}
   .projector-deck .status .fullscreen{grid-row:auto;justify-self:start}
