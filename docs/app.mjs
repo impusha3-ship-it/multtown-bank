@@ -435,7 +435,14 @@ app.addEventListener('click', event => {
     app.querySelector('.action-choice[aria-pressed="true"]')?.focus({preventScroll:true});
     return;
   }
-  if (button) command(button.dataset.do, button.dataset.team === undefined ? undefined : Number(button.dataset.team));
+  if (button) {
+    command(button.dataset.do, button.dataset.team === undefined ? undefined : Number(button.dataset.team));
+    return;
+  }
+  if (selectedWorld !== null && !event.target.closest('.atlas-inspector, a, summary, input, select, label')) {
+    selectedWorld = null;
+    draw();
+  }
 });
 app.addEventListener('change', event => {
   if (Object.hasOwn(choice,event.target.id)) {
