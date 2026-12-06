@@ -6,8 +6,8 @@ const sites = [
   [[45,111],[64,128],[95,125],[135,133],[170,119],[72,92],[158,92],[182,97],[46,124],[117,104],[191,126]],
   [[41,117],[76,133],[105,123],[147,130],[179,117],[65,96],[150,87],[185,96],[52,130],[128,108],[175,133]],
 ];
-const edge = '#243839';
-const lamp = '#f6d891';
+const edge = '#494131';
+const lamp = '#f3d996';
 const shape = (d, fill, extra = '') => '<path d="' + d + '" fill="' + fill + '" ' + extra + '/>';
 const dot = (x,y,r,fill,extra='') => '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + fill + '" ' + extra + '/>';
 
@@ -40,7 +40,10 @@ function block(x,y,w,h,wall,roof,top = 'gable') {
   const dome = shape('M'+left+' '+high+'Q'+(x-w*.24)+' '+(high-w*.84)+' '+(x+w*.04)+' '+(high-w*.78)+'Q'+(x+w*.42)+' '+(high-w*.66)+' '+right+' '+high+'Q'+x+' '+(high+depth*2)+' '+left+' '+high+'Z',roof) +
     shape('M'+(x+w*.04)+' '+(high-w*.78)+'Q'+(x+w*.26)+' '+(high-w*.15)+' '+(x+w*.12)+' '+(high+depth)+'Q'+(x+w*.38)+' '+(high+depth*.65)+' '+right+' '+high+'Q'+(x+w*.42)+' '+(high-w*.66)+' '+(x+w*.04)+' '+(high-w*.78)+'Z',roof,'style="filter:brightness(.7)"');
   const lit = '<g fill="'+lamp+'"><path d="M'+(x-w*.25)+' '+(high+h*.35)+'q2 -3 4 0v5l-4 -1Z"/><path d="M'+x+' '+(high+h*.62)+'q2 -3 4 0v5l-4 -1Z"/></g>';
-  return shell + (top==='flat' ? flat : top==='dome' ? dome : gable) + lit;
+  const seams = shape('M'+(left+2)+' '+(y-2)+'L'+(front-2)+' '+(y+depth-2)+'m0 1v-5m-6 1v-4',
+    'none','stroke="'+edge+'" opacity=".62" stroke-width=".45"');
+  return '<g stroke="'+edge+'" stroke-width=".58" stroke-linejoin="round">'+shell +
+    (top==='flat' ? flat : top==='dome' ? dome : gable)+'</g>'+seams+lit;
 }
 
 function landmark(type, x,y,level,{wall,roof}, scale=1) {
@@ -138,8 +141,8 @@ function terrain(realm, id) {
     else if(mark==='peak'||mark==='snow') details.push(shape('M'+(x-6)+' '+(y+4)+'l5 -7 5 7-4 -1Z',i%3===0?far:realm.wall,'opacity=".65"'));
     else details.push(shape('M'+x+' '+y+'q6 -3 12 0','none','stroke="'+far+'" stroke-width="1.3" opacity=".7"'));
   }
-  return '<path d="M0 0h240v152H0Z" fill="'+sky+'"/>'+dot(29+id*17%179,26+id%6,11,realm.wall,'opacity=".6"')+
-    '<path d="M0 41h240M0 47h240" stroke="'+far+'" opacity=".22"/>'+ridge+
+  return '<path d="M0 0h240v152H0Z" fill="'+sky+'"/>'+dot(29+id*17%179,26+id%6,11,realm.wall,'opacity=".49" stroke="'+edge+'" stroke-width=".53"')+
+    '<path d="M5 38h41m16 0h71m22 0h39m17 0h22M19 44h41m19 0h62m33 0h47M11 49h32m15 0h23m54 0h96" stroke="'+far+'" opacity=".53" fill="none" stroke-width=".57"/>'+ridge+
     shape('M0 81Q35 55 74 75t78 -1 88 -4v82H0Z',land)+scene+details.join('');
 }
 
@@ -152,18 +155,19 @@ export function portrait(country,index,state,change = '') {
     block(x,y,11+(id+i*13)%12,7+(i*11+id*7)%12+(stage.level>2?4:0),realm.wall,realm.roof,i%3===0?'flat':'gable'));
   const circuit = 'M37 118l18 -29 30 -9 44 2 30 -5 37 19 14 29-19 14-50 2-36 7-41 -11Z';
   const city = life
-    ? shape(circuit,realm.ground,'stroke="'+edge+'" stroke-width="7" stroke-linejoin="round"') +
-      shape(circuit,realm.light,'stroke="'+realm.wall+'" stroke-width="'+(2+stage.level*.47)+'" stroke-linejoin="round"') +
+    ? shape(circuit,realm.ground,'stroke="'+edge+'" stroke-width="5.7" stroke-linejoin="round"') +
+      shape(circuit,realm.light,'stroke="'+realm.wall+'" stroke-width="'+(1.8+stage.level*.44)+'" stroke-linejoin="round"') +
+      shape(circuit,'none','stroke="'+edge+'" stroke-width=".74" stroke-dasharray="2 3.4"') +
       '<path d="M49 117l52 -8 22 17 61 5M82 88l17 19 33 -3 26 -17" fill="none" stroke="'+realm.ground+'" stroke-width="2.6" opacity=".64"/>' +
       buildings.slice(4).join('') + landmark(type,112+index*4,111,stage.level,realm,1.13) + buildings.slice(0,4).join('') +
       (stage.level>=3 ? dot(56,91,3.8,realm.wall)+dot(195,97,3.8,realm.wall)+dot(189,137,3.8,realm.wall) : '') +
       (stage.level===5 ? '<path d="M63 80v14m113 -20v16m-113 -10l11 4-11 3m113 -7l13 3-13 4" fill="'+lamp+'" stroke="'+lamp+'"/>' : '')
-    : shape(circuit,'#504c43','stroke="#80776b" stroke-width="2.5" stroke-dasharray="10 5"') +
+    : shape(circuit,'#585247','stroke="#8b8170" stroke-width="2.5" stroke-dasharray="10 5"') +
       sites[index].slice(0,7).map(([x,y],i)=>shape('M'+(x-5)+' '+y+'l3 -'+(5+i%4*3)+' 4 4 5 1 3 6Z',i%2?'#736858':'#74665c')).join('') +
       dot(114,104,17,'#3a3331','opacity=".7"') + dot(110,84,12,'#8b7b6f','opacity=".45"');
   return '<svg class="city-portrait '+(change?'portrait-'+change:'')+'" viewBox="0 0 240 152" role="img" aria-label="'+
     name+' · '+stage.title+'">'+terrain(realm,id)+city+
-    (shield?'<ellipse cx="123" cy="106" rx="93" ry="42" stroke="#baf4e5" stroke-width="1.5" fill="#87ecd0" fill-opacity=".08"/><path d="M43 102Q122 4 201 102" fill="none" stroke="#c7fff2" opacity=".78"/>':'')+'</svg>';
+    (shield?'<ellipse cx="123" cy="106" rx="93" ry="42" stroke="#c1dfd0" stroke-width="1.4" fill="none" stroke-dasharray="3 2"/><path d="M43 102Q122 4 201 102" fill="none" stroke="#d3e6cf" opacity=".84"/>':'')+'</svg>';
 }
 
 export function markerArt(country,index,life) {
@@ -172,8 +176,8 @@ export function markerArt(country,index,life) {
   const art = life ? landmark(realm.cities[index][1],0,-2,stage.level,realm,.72) :
     '<path d="M-19 5l7 -11 7 6 7 -12 7 8 9 -3 4 9-11 4-16 -2Z" fill="#948176" stroke="#312d2f" stroke-width="2"/>';
   const wing = (x,y)=>block(x,y,10,7,realm.wall,realm.roof);
-  return '<svg aria-hidden="true" viewBox="-35 -46 70 60"><ellipse cy="5" rx="29" ry="9" fill="#203634" stroke="'+
-    (life?realm.wall:'#897a74')+'" stroke-width="1.5"/>'+(stage.level>=1?wing(-20,4):'')+art+(stage.level>=3?wing(19,5):'')+
+  return '<svg aria-hidden="true" viewBox="-35 -46 70 60"><ellipse cy="5" rx="27" ry="7" fill="#574b32" fill-opacity=".37" stroke="'+
+    (life?'#6a593b':'#897a74')+'" stroke-width=".78"/>'+(stage.level>=1?wing(-20,4):'')+art+(stage.level>=3?wing(19,5):'')+
     (stage.level>=5?dot(0,-39,2.4,lamp):'')+'</svg>';
 }
 

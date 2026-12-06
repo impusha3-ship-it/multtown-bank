@@ -1,5 +1,5 @@
 import {biomes, namedCity, realms} from './atlas-data.mjs?v=7';
-import {cityChange, markerArt, pointInRealm, portrait, stageFor} from './cities.mjs?v=7';
+import {cityChange, markerArt, pointInRealm, portrait, stageFor} from './cities.mjs?v=10';
 
 const worldBounds = [0,0,1360,755];
 const rivers = [
@@ -12,6 +12,14 @@ const rivers = [
 const fmt = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
 const polygon = path => path.map(([x,y])=>x+','+y).join(' ');
 const xy = (x,y,[left,top,width,height]) => '--x:'+((x-left)/width*100).toFixed(3)+'%;--y:'+((y-top)/height*100).toFixed(3)+'%';
+const paper = '#eadab6';
+
+function wash(hex, weight) {
+  const channels = [1,3,5].map(offset => Math.round(
+    parseInt(hex.slice(offset,offset+2),16)*(1-weight) + parseInt(paper.slice(offset,offset+2),16)*weight,
+  ));
+  return '#' + channels.map(value=>value.toString(16).padStart(2,'0')).join('');
+}
 
 function noise(ix,id) {
   const value = Math.sin(ix*13.486+id*57.17)*43758.5453;
@@ -37,11 +45,13 @@ function terrainGlyph(x,y,scale,mark,colors,variant) {
 function terrain(id,scope) {
   const realm=realms[id], {path,label,cities}=realm, tone=biomes[realm.biome];
   const [left,top,width,height]=localBounds(path);
+  const washFill=wash(realm.light,.34);
+  const dryInk=wash(realm.ground,.14);
   const steps=[];
   for(let i=0;i<190;i++) {
     const x=Math.round(left+noise(i*3+1,id)*width), y=Math.round(top+noise(i*3+2,id)*height);
     if(pointInRealm([x,y],path) && !cities.some(([, ,cx,cy])=>Math.hypot(x-cx,y-cy)<23) &&
-      Math.hypot(x-label[0],y-label[1])>36 && steps.length<48) {
+      Math.hypot(x-label[0],y-label[1])>36 && steps.length<31) {
       steps.push(terrainGlyph(x,y,(.48+noise(i*3+3,id)*.85).toFixed(2),tone.mark,tone,i));
     }
   }
@@ -50,34 +60,51 @@ function terrain(id,scope) {
   const towers=path.filter((_,index)=>index%2===0).map(([x,y])=>
     '<path d="M'+(x-4)+' '+(y+3)+'v-6h2v-3h4v3h2v6Z" fill="'+realm.wall+'" stroke="#2b4544" stroke-width="1.2"/>').join('');
   return '<g><defs><clipPath id="'+scope+'-land-'+id+'"><polygon points="'+outline+'"/></clipPath>'+
-    '<linearGradient id="'+scope+'-tint-'+id+'" x1="0%" y1="0%" x2="95%" y2="100%"><stop stop-color="'+realm.light+
-    '"/><stop offset="1" stop-color="'+realm.ground+'"/></linearGradient></defs>'+
-    '<polygon points="'+outline+'" fill="url(#'+scope+'-tint-'+id+')" stroke="#101c2a" stroke-width="14" stroke-linejoin="round" opacity=".8"/>'+
-    '<g clip-path="url(#'+scope+'-land-'+id+')"><rect x="'+left+'" y="'+top+'" width="'+width+'" height="'+height+'" fill="url(#'+scope+'-tint-'+id+')"/>'+
-    '<rect x="'+left+'" y="'+top+'" width="'+width+'" height="'+height+'" fill="url(#'+scope+'-hatch)" opacity=".34"/>'+
-    '<path d="'+rivers[id]+'" fill="none" stroke="#394e4b" stroke-width="11" opacity=".48"/>'+
-    '<path d="'+rivers[id]+'" fill="none" stroke="#83b5af" stroke-width="6" opacity=".72"/>'+
-    '<path d="'+rivers[id]+'" fill="none" stroke="#c3d6af" stroke-width="1.3" opacity=".64"/>'+
-    steps.join('')+'<g fill="none" stroke="#e0cba0" stroke-width="1.8" stroke-dasharray="3 4" opacity=".63">'+roads+'</g></g>'+
-    '<polygon points="'+outline+'" fill="none" stroke="#344344" stroke-width="8" stroke-linejoin="round"/>'+
-    '<polygon points="'+outline+'" fill="none" stroke="'+realm.wall+'" stroke-width="4" stroke-linejoin="round"/>'+
-    '<polygon points="'+outline+'" fill="none" stroke="#233f3c" stroke-width="1.8" stroke-dasharray="2.1 7" opacity=".87"/>'+
+    '</defs><polygon points="'+outline+'" fill="none" stroke="#675f49" stroke-width="13" stroke-linejoin="round" opacity=".35"/>'+
+    '<g clip-path="url(#'+scope+'-land-'+id+')"><rect x="'+left+'" y="'+top+'" width="'+width+'" height="'+height+'" fill="'+washFill+'"/>'+
+    '<rect x="'+left+'" y="'+top+'" width="'+width+'" height="'+height+'" fill="url(#'+scope+'-hatch)" opacity=".27"/>'+
+    '<polygon points="'+outline+'" fill="none" stroke="'+dryInk+'" stroke-width="16" stroke-linejoin="round" opacity=".25"/>'+
+    '<path d="'+rivers[id]+'" fill="none" stroke="#596b65" stroke-width="6.2" opacity=".62"/>'+
+    '<path d="'+rivers[id]+'" fill="none" stroke="#9bb7ad" stroke-width="3.3" opacity=".83"/>'+
+    steps.join('')+'<g fill="none" stroke="#776342" stroke-width="1.25" stroke-dasharray="2.2 4.2" opacity=".65">'+roads+'</g></g>'+
+    '<polygon points="'+outline+'" fill="none" stroke="#4b4634" stroke-width="5.6" stroke-linejoin="round"/>'+
+    '<polygon points="'+outline+'" fill="none" stroke="'+wash(realm.wall,.42)+'" stroke-width="2.65" stroke-linejoin="round"/>'+
+    '<polygon points="'+outline+'" fill="none" stroke="#58442b" stroke-width="1.15" stroke-dasharray="1.2 7.5" opacity=".86"/>'+
     towers+'</g>';
 }
 
 function compass() {
-  return '<g transform="translate(1265 638)" opacity=".84" fill="#dbcaa4" text-anchor="middle" font-family="Georgia">'+
-    '<circle r="39" fill="#112d37" stroke="#c3a97a" stroke-width="1"/><circle r="29" fill="none" stroke="#c3a97a" opacity=".5"/>'+
-    '<path d="M0 -34l6 27 27 7-27 6-6 27-6 -27-27 -6 27 -7Z"/><path d="M0 -28V0h-26l22 -5Z" fill="#947a5c"/>'+
-    '<path d="M0 28V0h27L5 5Z" fill="#947a5c"/><text y="-47" font-size="15">С</text><text x="49" y="5" font-size="12">В</text>'+
+  return '<g transform="translate(1265 638)" fill="#655033" text-anchor="middle" font-family="Georgia">'+
+    '<circle r="39" fill="#e1d2aa" stroke="#7b6543" stroke-width="1"/><circle r="29" fill="none" stroke="#937a54" opacity=".5"/>'+
+    '<path d="M0 -34l6 27 27 7-27 6-6 27-6 -27-27 -6 27 -7Z"/><path d="M0 -28V0h-26l22 -5Z" fill="#b39866"/>'+
+    '<path d="M0 28V0h27L5 5Z" fill="#b39866"/><text y="-47" font-size="15">С</text><text x="49" y="5" font-size="12">В</text>'+
     '<text y="54" font-size="12">Ю</text><text x="-49" y="5" font-size="12">З</text></g>';
 }
 
+function chartLines() {
+  const bearings=[[43,698],[43,157],[51,44],[540,44],[1018,44],[1308,170],[1320,675]];
+  const paths=bearings.map(([x,y])=>'M1265 638L'+x+' '+y).join('');
+  const seas=[[90,110],[147,57],[734,104],[747,160],[1244,147],[1283,220],[62,476],
+    [288,723],[715,723],[1210,708],[1307,523],[74,731],[779,690],[1188,98]];
+  return '<g fill="none" stroke="#776042"><path d="'+paths+'" opacity=".22" stroke-width=".8"/>'+
+    '<path d="M18 53H1340M18 720H1340M42 20v715m1268 -715v715" opacity=".64" stroke-width=".8"/>'+
+    '<path d="M25 31H1334V732H25Z" opacity=".28" stroke-width=".6"/>'+
+    seas.map(([x,y])=>'<path d="M'+x+' '+y+'q6 -4 12 0t12 0m-20 6q6 -4 12 0" opacity=".41" stroke-width=".8"/>').join('')+
+    '</g>';
+}
+
 function mapBackdrop(ids,scope,bounds) {
+  const international=scope!=='local';
   return '<svg class="atlas-terrain" viewBox="'+bounds.join(' ')+'" aria-hidden="true"><defs>'+
-    '<pattern id="'+scope+'-hatch" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M2 2l2 1m2 3l1 1" stroke="#2d4a3f" stroke-opacity=".65" stroke-width=".6"/></pattern>'+
-    '</defs>'+(scope==='world'?'<path d="M18 53H1340M18 720H1340M42 20v715m1268 -715v715" stroke="#c5a777" opacity=".42" stroke-width="1" fill="none"/>':'')+
-    ids.map(id=>terrain(id,scope)).join('')+(scope==='world'?compass():'')+'</svg>';
+    '<pattern id="'+scope+'-hatch" width="10" height="7" patternUnits="userSpaceOnUse"><path d="M1 4l4 -2m2 5l2 -1" stroke="#544626" stroke-opacity=".62" stroke-width=".57"/></pattern>'+
+    '</defs>'+(international?chartLines():'')+ids.map(id=>terrain(id,scope)).join('')+(international?compass():'')+'</svg>';
+}
+
+export function atlasCover() {
+  const labels=realms.map(({name,label:[x,y]})=>'<text x="'+x+'" y="'+(y+6)+'">'+name+'</text>').join('');
+  return '<div class="atlas-cover" aria-hidden="true"><div class="atlas-map" style="--map-ratio:1360/755">'+
+    mapBackdrop(realms.map((_,id)=>id),'cover',worldBounds)+
+    '<svg class="cover-labels" viewBox="'+worldBounds.join(' ')+'">'+labels+'</svg></div></div>';
 }
 
 function cityPin(id,index,state,bounds,scope,selected,change) {

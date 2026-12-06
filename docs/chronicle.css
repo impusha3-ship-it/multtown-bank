@@ -1,0 +1,288 @@
+:root {
+  --base: #22241e;
+  --panel: #303229;
+  --line: #666451;
+  --text: #f0e5ca;
+  --dim: #c6bda8;
+  --mint: #bcce9d;
+  --gold: #e5bf74;
+  --rust: #eda58a;
+  --paper: #e9dec0;
+  --paper-light: #f2e8cd;
+  --ink: #322c21;
+  --ink-muted: #615642;
+  --paper-line: #b7a785;
+  --leather: #39352a;
+  --book: Literata, Georgia, serif;
+  background: var(--base);
+  color: var(--text);
+}
+
+.mast {
+  background: #282920;
+  border-bottom-color: #777052;
+  box-shadow: inset 0 -3px #36362a;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: .6rem;
+  font: 700 clamp(.93rem,1.9vw,1.2rem)/1.2 var(--book);
+  color: #f1dfb6;
+}
+.brand svg {
+  flex: 0 0 24px;
+  width: 24px;
+  fill: none;
+  stroke: #c8a667;
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+:is(.status h1,.chronicle-gate h1,.realm-panel h2,.atlas-bar h2,.city-detail h3) {
+  font-family: var(--book);
+  letter-spacing: -.035em;
+}
+.status h1 { line-height: 1.12; }
+.round-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem .65rem;
+  margin: 0;
+  color: #e2c58d;
+  font: 600 .84rem/1.35 var(--book);
+}
+.round-label .room-mark {
+  color: var(--dim);
+  font: 500 .71rem/1.2 'IBM Plex Mono',Consolas,monospace;
+}
+.timer { color: #ebcb8d; }
+
+button { border-radius: .26rem; background: #e1be7e; color: #292317; }
+button:not(:disabled):hover { filter: brightness(1.055); }
+.quiet { background: transparent; color: var(--text); border-color: #807350; }
+.quiet:not(:disabled):hover { background: #44402e; }
+input,select {
+  border-color: #777459;
+  background: #262820;
+  border-radius: .27rem;
+  color: var(--text);
+}
+.panel {
+  border-color: var(--line);
+  border-radius: .36rem;
+  background: var(--panel);
+}
+.phase-track li,.ready-total {
+  border-radius: .19rem;
+  border-color: #7c7357;
+}
+.phase-track [aria-current="step"] {
+  background: #56573d;
+  border-color: #bca572;
+  color: #fff1ca;
+}
+.meter { background: #4a4834; height: 7px; }
+.meter span { background: #b5c48d; }
+.meter.eco span { background: #c8bd81; }
+.meter.eco-low span { background: #de997d; }
+
+.chronicle-gate {
+  grid-template-columns: minmax(0,1.55fr) minmax(0,1fr);
+  gap: clamp(1.2rem,4vw,4.2rem);
+}
+.chronicle-gate>section:first-child { padding: .7rem 0; }
+.chronicle-gate h1 {
+  color: #f4e3ba;
+  line-height: 1.03;
+  font-size: clamp(2.55rem,6.1vw,5.75rem);
+}
+.intro-line {
+  color: #d3c7a7;
+  font: 600 clamp(.93rem,2vw,1.23rem)/1.4 var(--book);
+}
+.chronicle-gate .panel { padding: clamp(.85rem,2.4vw,1.45rem); }
+.chronicle-gate .panel h2,.team-order h2 { font-family: var(--book); font-size: 1.55rem; }
+.atlas-cover {
+  display: block;
+  min-width: 0;
+  margin: .25rem 0 0;
+}
+.atlas-cover .atlas-map { border-radius: .22rem; border: 1px solid #a48f60; }
+.cover-labels {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: #473b27;
+  font: 700 20px/1 var(--book);
+  text-anchor: middle;
+  pointer-events: none;
+}
+.cover-labels text {
+  fill: currentColor;
+  stroke: #e7d8b7;
+  stroke-width: 3px;
+  paint-order: stroke;
+}
+
+.atlas-map {
+  background: #d4c9a7 url('chart-paper.svg') repeat;
+  background-size: 340px 310px;
+}
+.atlas-scroll { border-color: #b5a378; border-radius: .27rem; }
+.atlas-bar { padding-bottom: .15rem; }
+.territory-label {
+  color: #292a20;
+  background: #eee2bd;
+  border: 1px solid #5e5740;
+  border-radius: .12rem;
+  box-shadow: 0 1px 2px #3c312d64;
+}
+.territory-label span { color: #4c432f; }
+.territory-label span b { color: #315228; }
+.city-pin:hover,.city-pin:focus-visible,.city-pin[aria-pressed=true] {
+  background: #f1dfacaa;
+  border-color: #6a593b;
+  box-shadow: 0 1px 3px #51442f75;
+}
+.city-pin svg { filter: drop-shadow(0 1px 1px #3d392b77); }
+.pin-caption {
+  color: #f8eccb;
+  background: #403b2e;
+  border-color: #7a6a47;
+  border-radius: .12rem;
+}
+.pin-caption b { color: #e9c678; }
+.pin-name {
+  color: #332b20;
+  background: #f1e4c1;
+  border-color: #8d754f;
+  border-radius: .12rem;
+}
+.pin-local-name {
+  color: #2b251c;
+  text-shadow: 0 1px #eee0b9,1px 0 #eee0b9,-1px 0 #eee0b9;
+}
+.ruin-pin .pin-caption { color: #ffe4d5; border-color: #ad735f; background: #664638; }
+.shield-pin .pin-caption { border-color: #aad6c7; box-shadow: 0 0 .4rem #77a59559; }
+
+.realm-panel {
+  background: #302f25;
+  border-color: #827051;
+}
+.realm-panel .treasury {
+  background: #3c3628;
+  border-color: #8d7950;
+  border-radius: .24rem;
+  color: #f2d394;
+}
+.local-map { border-color: #8e7950; border-radius: .25rem; }
+.atlas-inspector {
+  border-color: #8b7651;
+  border-radius: .24rem;
+  background: #40392b;
+}
+.atlas-inspector .city-detail { border-left: 1px solid #8b7651; }
+.atlas-inspector .city-detail .eyebrow {
+  color: #ddc69b;
+  font: 500 .71rem/1.3 var(--book);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.city-vitals { color: #e4d7ae; }
+.city-portrait { background: #c5b88e; }
+@media(min-width:821px){
+  .team-layout.team-idle .own-inspector { grid-template-columns: 1fr; }
+  .team-layout.team-idle .own-inspector>svg { max-height: none; }
+  .team-layout.team-idle .own-inspector .city-detail { border-left: 0; border-top: 1px solid #8b7651; }
+}
+
+.team-order, dialog:not(#invite-qr) {
+  color-scheme: light;
+  color: var(--ink);
+  background: var(--paper);
+  border-color: var(--paper-line);
+  box-shadow: inset 0 0 0 3px #b5a48042;
+}
+.team-order :is(.muted,label), dialog:not(#invite-qr) :is(.muted,label) { color: var(--ink-muted); }
+.team-order .budget { color: #624b24; }
+.team-order .action-detail,.help-roles section {
+  border-color: #a38a50;
+  background: var(--paper-light);
+}
+.team-order .action-group h3 {
+  color: #524631;
+  font: 700 .88rem/1.3 var(--book);
+  min-height: 2.45em;
+  border-bottom: 1px solid var(--paper-line);
+  padding-bottom: .28rem;
+}
+.team-order .action-choice {
+  display: grid;
+  grid-template-columns: 1rem minmax(0,1fr);
+  align-items: center;
+  gap: .36rem;
+  min-height: 3.2rem;
+  background: #e5d7b6;
+  color: #30291f;
+  border-color: #b5a17b;
+  border-radius: .22rem;
+}
+.action-mark {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: #6f5c32;
+  stroke-width: 1.45;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.action-label { display: grid; gap: .22rem; min-width: 0; }
+.team-order .action-choice small { color: #68573a; font-family: inherit; }
+.team-order .action-choice.selected {
+  background: #d7ddba;
+  border-color: #788256;
+  box-shadow: inset 2px 0 #748156;
+}
+.team-order :is(input,select) {
+  background: #fcf3dc;
+  border-color: #a58d62;
+  color: var(--ink);
+}
+.team-order .quiet,dialog:not(#invite-qr) .quiet {
+  color: #392e1b;
+  border-color: #9f895e;
+  background: #ddcda7;
+}
+.team-order button:not(.quiet) { background: #51623f; color: #fff5d5; }
+.team-order .action-choice:not(.quiet) { color: var(--ink); background: #e5d7b6; }
+.team-order .action-choice.selected:not(.quiet) { background: #d7ddba; }
+.team-order .quiet:not(:disabled):hover,dialog:not(#invite-qr) .quiet:not(:disabled):hover { background: #d4c195; }
+.team-order .action-choice:focus-visible, .team-order :is(button,input,select):focus-visible, dialog:not(#invite-qr) :is(button,a):focus-visible { outline-color: #4b5b3e; }
+.team-order .order-item,dialog:not(#invite-qr) :is(th,td) { border-color: var(--paper-line); }
+dialog:not(#invite-qr) .dialog-head { background: var(--paper); }
+dialog:not(#invite-qr) a,.help-roles h4 { color: #405333; }
+.help-nav a:hover { background: #e0d1a9; }
+
+.projector .projector-deck .projector-hud>.status {
+  background: #312e24;
+  border-color: #927b4d;
+  border-radius: .32rem;
+}
+.projector .projector-deck .status h1 { color: #f0dfb7; font-size: clamp(1.05rem,2.03vw,1.78rem); }
+.projector-deck .projector-news { background: #44392a; border-color: #c8a265; }
+.projector-news:hover { background: #514430; }
+.invite-row,#invite-qr { background: #373429; }
+.eco-chart { background: #393b2e; }
+.chart-column { background: #4a4935; }
+.chart-column i { background: #aeb77a; }
+
+@media(max-width:680px){
+  .chronicle-gate { grid-template-columns:1fr; gap:1rem; }
+  .chronicle-gate h1 { font-size:clamp(2.35rem,9vw,3.8rem); }
+  .atlas-cover { max-width:32rem; }
+  .team-order .action-groups { grid-template-columns:1fr; }
+  .team-order .action-group>div { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .team-order .action-group h3 { min-height:unset; }
+}

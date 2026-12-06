@@ -1,8 +1,7 @@
 import {url, publishableKey} from './config.mjs';
 import {actions, advance, countries, createGame, living, phaseLabels, price, publicView, sampleOrder, startPractice, validate} from './game.mjs?v=6';
 import {namedCity} from './atlas-data.mjs?v=7';
-import {skyline} from './cities.mjs?v=7';
-import {realmAtlas, worldAtlas} from './atlas.mjs?v=7';
+import {atlasCover, realmAtlas, worldAtlas} from './atlas.mjs?v=10';
 import {report} from './report.mjs';
 
 const app = document.querySelector('#app');
@@ -65,8 +64,8 @@ function clock() {
   }
 }
 function landing() {
-  app.innerHTML = '<div class="layout landing"><section class="stack"><p class="eyebrow">Школьный дипломатический саммит</p><h1>Мировое<br>господство</h1><p class="muted">10 стран. 6 раундов. Общая экология.</p>' +
-    '<div class="cover-city" aria-hidden="true">' + skyline(0,0,{life:100}) + '</div></section>' +
+  app.innerHTML = '<div class="layout landing chronicle-gate"><section class="stack"><h1>Мировое<br>господство</h1><p class="intro-line">Дипломатическая игра для десяти стран.</p>' +
+    atlasCover() + '</section>' +
     '<div class="stack"><section class="panel stack"><h2>Ведущему</h2><p class="muted">Создайте комнату и раздайте десять ссылок командам.</p><button data-do="create">Создать комнату</button></section>' +
     '<form class="panel stack" id="join"><h2>Войти в комнату</h2><label>Код комнаты<input name="room" required maxlength="8" pattern="[0-9A-Fa-f]{8}" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="Например, A32F6B90"></label><label>Код команды или ведущего<input name="key" type="password" maxlength="48" autocomplete="off" spellcheck="false" aria-describedby="join-note"></label><p class="muted" id="join-note">Для проектора достаточно кода комнаты. Команда может войти по личной ссылке от ведущего.</p><button>Открыть комнату</button></form></div></div>';
 }
@@ -80,7 +79,7 @@ function status() {
   const orders = game.phase === 'orders' ? '<span class="ready-total">Приказы · ' + (data.ready?.length ?? 0) + ' из ' + liveTeams + '</span>' : '';
   const lobbyCount = game.phase === 'lobby' && Array.isArray(data.connected) ? '<span class="ready-total">Подключились · ' +
     data.connected.length + ' из ' + game.countries.length + '</span>' : '';
-  return '<div class="status stack"><div class="row spread"><div class="stack"><p class="eyebrow">' + first + ' · ' + esc(room) + '</p><h1>' +
+  return '<div class="status stack"><div class="row spread"><div class="stack"><p class="round-label">' + first + '<span class="room-mark" title="Код комнаты">' + esc(room) + '</span></p><h1>' +
     (game.practice && game.phase === 'end' ? 'Тренировка завершена' : phaseLabels[game.phase]) + '</h1><p class="muted" id="live-slot"></p></div>' +
     (game.deadline ? '<div><div class="timer"></div>' + (game.paused !== null ? '<p class="muted">Пауза</p>' : '') + '</div>' : '') +
     '</div>' + (project ? '<button class="quiet fullscreen" data-do="fullscreen">' + (document.fullscreenElement ? 'Выйти из полноэкранного режима' : 'На весь экран') + '</button>' : '') +
@@ -149,13 +148,26 @@ const actionGroups = [
   ['Ядерная программа',['tech','bomb','strike']],
   ['Внешняя политика',['intel','sanction','lift','aid']],
 ];
+const actionMarks = {
+  grow:'M3 19V9l9-5 9 5v10H3Zm5 0v-6h8v6M3 9h18',
+  shield:'M12 3 4 7v5c0 4 3 7 8 9 5-2 8-5 8-9V7l-8-4Zm0 4v10',
+  eco:'M5 17C3 9 10 5 20 4c0 7-5 14-13 13m0 0-3 3m4-4 8-7',
+  tech:'M6 17 17 6m-3 0h3v3M5 7h3m-1-2v4m9 8h4m-2-2v4M3 13h3',
+  bomb:'M7 17a6 6 0 1 1 8-8l3-3m-1-3 4 4m-1 0 2-1M8 13h4',
+  strike:'M4 20 18 6m-9 0h9v9m-3 5h5m-2-2v4',
+  intel:'M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Zm13 0a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z',
+  sanction:'M3 7h18v10H3zM7 6v12m5-12v12m5-12v12',
+  lift:'M3 7h8v10H3zM15 7h6v10h-6m-2-12 2 14',
+  aid:'M2 10h13m-4-4 4 4-4 4m11 1H9m4-4-4 4 4 4',
+};
+const actionMark = kind => '<svg class="action-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="' + actionMarks[kind] + '"/></svg>';
 function actionChoices() {
   return '<div class="action-groups" aria-label="Каталог действий">' + actionGroups.map(([group,kinds]) =>
     '<div class="action-group"><h3>' + group + '</h3><div>' + kinds.map(kind => '<button class="action-choice' +
       (kind === choice.kind ? ' selected' : '') + '" data-do="choose" data-kind="' + kind +
-      '" aria-pressed="' + (kind === choice.kind) + '"><span>' + actions[kind][0] + '</span><small>' +
+      '" aria-pressed="' + (kind === choice.kind) + '">' + actionMark(kind) + '<span class="action-label"><span>' + actions[kind][0] + '</span><small>' +
       (kind === 'aid' ? 'Перевод' : kind === 'strike' ? '1 бомба' : actions[kind][1] === 0 ? 'Бесплатно' : money(actions[kind][1]) + ' $') +
-      '</small></button>').join('') + '</div></div>').join('') + '</div>';
+      '</small></span></button>').join('') + '</div></div>').join('') + '</div>';
 }
 function diplomacy() {
   const id = data.role-1;
