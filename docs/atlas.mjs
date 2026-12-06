@@ -1,0 +1,136 @@
+import {biomes, namedCity, realms} from './atlas-data.mjs?v=7';
+import {cityChange, markerArt, pointInRealm, portrait, stageFor} from './cities.mjs?v=7';
+
+const worldBounds = [0,0,1360,755];
+const rivers = [
+  'M132 167Q215 143 185 214T236 273', 'M487 65q-39 49 17 75t16 109',
+  'M972 100q31 45 -9 63t25 92', 'M134 385q75 -55 126 -21t154 54',
+  'M439 271q58 24 55 74t103 35q52 8 54 88', 'M728 229q40 53 24 85t67 114',
+  'M1068 263q-32 48 10 92t63 144', 'M116 552q64 3 81 52t143 39',
+  'M431 570q70 40 158 19t156 -100', 'M850 493q47 41 92 33t92 71t66 80',
+];
+const fmt = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
+const polygon = path => path.map(([x,y])=>x+','+y).join(' ');
+const xy = (x,y,[left,top,width,height]) => '--x:'+((x-left)/width*100).toFixed(3)+'%;--y:'+((y-top)/height*100).toFixed(3)+'%';
+
+function noise(ix,id) {
+  const value = Math.sin(ix*13.486+id*57.17)*43758.5453;
+  return value-Math.floor(value);
+}
+
+function localBounds(path) {
+  const xs=path.map(([x])=>x), ys=path.map(([,y])=>y);
+  return [Math.min(...xs)-21,Math.min(...ys)-23,Math.max(...xs)-Math.min(...xs)+42,Math.max(...ys)-Math.min(...ys)+47];
+}
+
+function terrainGlyph(x,y,scale,mark,colors,variant) {
+  const glyph = mark==='tree' ?
+    '<path d="M-5 5l4-7h-3l6-8 5 8H5l4 7H-5Zm6 0v3" fill="'+colors.land+'" stroke="'+colors.far+'" stroke-width=".7"/>' :
+    mark==='peak'||mark==='snow' ?
+    '<path d="M-12 8L-1 -8 3 -4 7 -10 18 7 11 5 8 8 3 4-2 8Z" fill="'+colors.land+'" stroke="'+colors.far+'" stroke-width=".8"/><path d="M-5 -2l4 -6 4 4 4 -6 5 7-5 -1-4 4-3 -4Z" fill="'+colors.far+'" opacity=".65"/>' :
+    mark==='dune' ?
+    '<path d="M-12 5Q-4 -8 4 0t15 0M-8 8q6 -7 12 -3m6 -5q2 -2 6 -1" fill="none" stroke="'+colors.far+'" stroke-width="1"/>' :
+    '<path d="M-6 7q3 -4 1 -11m3 9Q3 -3 1 -8m4 14q2 -4 1 -10" fill="none" stroke="'+colors.far+'" stroke-width="1.2"/>';
+  return '<g transform="translate('+x+' '+y+') scale('+scale+')" opacity="'+(variant%3 ? '.68' : '.46')+'">'+glyph+'</g>';
+}
+
+function terrain(id,scope) {
+  const realm=realms[id], {path,label,cities}=realm, tone=biomes[realm.biome];
+  const [left,top,width,height]=localBounds(path);
+  const steps=[];
+  for(let i=0;i<190;i++) {
+    const x=Math.round(left+noise(i*3+1,id)*width), y=Math.round(top+noise(i*3+2,id)*height);
+    if(pointInRealm([x,y],path) && !cities.some(([, ,cx,cy])=>Math.hypot(x-cx,y-cy)<23) &&
+      Math.hypot(x-label[0],y-label[1])>36 && steps.length<48) {
+      steps.push(terrainGlyph(x,y,(.48+noise(i*3+3,id)*.85).toFixed(2),tone.mark,tone,i));
+    }
+  }
+  const outline=polygon(path);
+  const roads=cities.map(([, ,x,y])=>'<path d="M'+label[0]+' '+label[1]+'Q'+label[0]+' '+y+' '+x+' '+y+'"/>').join('');
+  const towers=path.filter((_,index)=>index%2===0).map(([x,y])=>
+    '<path d="M'+(x-4)+' '+(y+3)+'v-6h2v-3h4v3h2v6Z" fill="'+realm.wall+'" stroke="#2b4544" stroke-width="1.2"/>').join('');
+  return '<g><defs><clipPath id="'+scope+'-land-'+id+'"><polygon points="'+outline+'"/></clipPath>'+
+    '<linearGradient id="'+scope+'-tint-'+id+'" x1="0%" y1="0%" x2="95%" y2="100%"><stop stop-color="'+realm.light+
+    '"/><stop offset="1" stop-color="'+realm.ground+'"/></linearGradient></defs>'+
+    '<polygon points="'+outline+'" fill="url(#'+scope+'-tint-'+id+')" stroke="#101c2a" stroke-width="14" stroke-linejoin="round" opacity=".8"/>'+
+    '<g clip-path="url(#'+scope+'-land-'+id+')"><rect x="'+left+'" y="'+top+'" width="'+width+'" height="'+height+'" fill="url(#'+scope+'-tint-'+id+')"/>'+
+    '<rect x="'+left+'" y="'+top+'" width="'+width+'" height="'+height+'" fill="url(#'+scope+'-hatch)" opacity=".34"/>'+
+    '<path d="'+rivers[id]+'" fill="none" stroke="#394e4b" stroke-width="11" opacity=".48"/>'+
+    '<path d="'+rivers[id]+'" fill="none" stroke="#83b5af" stroke-width="6" opacity=".72"/>'+
+    '<path d="'+rivers[id]+'" fill="none" stroke="#c3d6af" stroke-width="1.3" opacity=".64"/>'+
+    steps.join('')+'<g fill="none" stroke="#e0cba0" stroke-width="1.8" stroke-dasharray="3 4" opacity=".63">'+roads+'</g></g>'+
+    '<polygon points="'+outline+'" fill="none" stroke="#344344" stroke-width="8" stroke-linejoin="round"/>'+
+    '<polygon points="'+outline+'" fill="none" stroke="'+realm.wall+'" stroke-width="4" stroke-linejoin="round"/>'+
+    '<polygon points="'+outline+'" fill="none" stroke="#233f3c" stroke-width="1.8" stroke-dasharray="2.1 7" opacity=".87"/>'+
+    towers+'</g>';
+}
+
+function compass() {
+  return '<g transform="translate(1265 638)" opacity=".84" fill="#dbcaa4" text-anchor="middle" font-family="Georgia">'+
+    '<circle r="39" fill="#112d37" stroke="#c3a97a" stroke-width="1"/><circle r="29" fill="none" stroke="#c3a97a" opacity=".5"/>'+
+    '<path d="M0 -34l6 27 27 7-27 6-6 27-6 -27-27 -6 27 -7Z"/><path d="M0 -28V0h-26l22 -5Z" fill="#947a5c"/>'+
+    '<path d="M0 28V0h27L5 5Z" fill="#947a5c"/><text y="-47" font-size="15">С</text><text x="49" y="5" font-size="12">В</text>'+
+    '<text y="54" font-size="12">Ю</text><text x="-49" y="5" font-size="12">З</text></g>';
+}
+
+function mapBackdrop(ids,scope,bounds) {
+  return '<svg class="atlas-terrain" viewBox="'+bounds.join(' ')+'" aria-hidden="true"><defs>'+
+    '<pattern id="'+scope+'-hatch" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M2 2l2 1m2 3l1 1" stroke="#2d4a3f" stroke-opacity=".65" stroke-width=".6"/></pattern>'+
+    '</defs>'+(scope==='world'?'<path d="M18 53H1340M18 720H1340M42 20v715m1268 -715v715" stroke="#c5a777" opacity=".42" stroke-width="1" fill="none"/>':'')+
+    ids.map(id=>terrain(id,scope)).join('')+(scope==='world'?compass():'')+'</svg>';
+}
+
+function cityPin(id,index,state,bounds,scope,selected,change) {
+  const [name,,x,y]=realms[id].cities[index];
+  const status=state.life?state.life+'%':'Руины';
+  return '<button class="city-pin'+(state.life?'':' ruin-pin')+(state.shield?' shield-pin':'')+(change?' pin-'+change:'')+
+    '" type="button" style="'+xy(x,y,bounds)+'" data-do="'+scope+'-city" data-team="'+(id*4+index)+
+    '" aria-label="'+realms[id].name+', '+name+' · '+status+(state.shield?' · щит':'')+'" aria-pressed="'+selected+'">'+
+    markerArt(id,index,state.life)+'<span class="pin-caption"><b>'+String(index+1)+'</b><span>'+status+'</span></span>'+
+    '<span class="'+(scope==='world'?'pin-name':'pin-local-name')+'" aria-hidden="true">'+name+'</span></button>';
+}
+
+function cityDetail(id,index,city,change,own=false) {
+  const stage = stageFor(city.life);
+  return '<section class="atlas-inspector'+(own?' own-inspector':'')+'">'+portrait(id,index,city,change)+
+    '<div class="city-detail stack"><p class="eyebrow">'+realms[id].name+' · Город '+(index+1)+'</p><h3>'+namedCity(id,index)+'</h3>'+
+    '<p class="city-vitals"><strong>'+fmt.format(city.life)+'%</strong> <span>'+stage.title+'</span></p>'+
+    (city.income===undefined?'':'<p class="muted">Следующий доход страны · '+fmt.format(city.income)+' $</p>')+
+    (city.shield?'<p class="ready-text">Действует щит</p>':'')+
+    (own&&city.life?'<div class="row city-shortcuts"><button type="button" class="quiet" data-do="city-grow" data-team="'+index+'">Развить город</button>'+
+     '<button type="button" class="quiet" data-do="city-shield" data-team="'+index+'">Поставить щит</button></div>':'')+'</div></section>';
+}
+
+export function worldAtlas(view,{chosen=null,previous,ready=[],connected,projector=false}={}) {
+  const ids = realms.map((_,id)=>id);
+  const {countries,phase}=view;
+  const [width,height]=worldBounds.slice(2);
+  const tags=realms.map((realm,id)=>{
+    const own=countries[id];
+    const status=phase==='orders' ? (ready.includes(id)?'✓':'·') : (phase==='lobby'&&Array.isArray(connected)?(connected.includes(id)?'✓':'·'):'');
+    return '<div class="territory-label" style="'+xy(...realm.label,worldBounds)+';--realm-edge:'+realm.wall+
+      '"><strong>'+realm.name+'</strong><span>'+fmt.format(own.average)+'%'+(status?' <b>'+status+'</b>':'')+'</span></div>';
+  }).join('');
+  const pins=realms.map((realm,id)=>realm.cities.map((_,index)=>{
+    const city={life:countries[id].cities[index].life};
+    return cityPin(id,index,city,worldBounds,'world',chosen===id*4+index,cityChange(previous?.countries[id]?.cities[index],city));
+  }).join('')).join('');
+  const id = chosen === null ? null : Math.floor(chosen/4), index = chosen === null ? null : chosen%4;
+  const detail = id===null ? '' : cityDetail(id,index,{life:countries[id].cities[index].life,income:countries[id].income},'',false);
+  return '<section class="atlas-section'+(projector?' atlas-projection':'')+'" aria-labelledby="world-atlas-title">'+
+    '<div class="atlas-bar"><h2 id="world-atlas-title">Карта мира</h2><p class="muted">'+(phase==='orders'?'✓ приказ сдан · ':'')+
+    (phase==='lobby'&&Array.isArray(connected)?'✓ команда подключилась · ':'')+'Выберите город, чтобы рассмотреть его</p>'+
+    (chosen===null?'':'<button type="button" class="quiet" data-do="close-world-city">Закрыть город</button>')+'</div>'+
+    '<div class="atlas-scroll" tabindex="0" aria-label="Карта всех стран. На узком экране прокручивается по горизонтали">'+
+    '<div class="atlas-map world-map" style="--map-ratio:'+width+'/'+height+'">'+mapBackdrop(ids,'world',worldBounds)+tags+pins+'</div></div>'+
+    detail+'</section>';
+}
+
+export function realmAtlas(id,own,{chosen=0,previous,editable=false}={}) {
+  const realm=realms[id], bounds=localBounds(realm.path);
+  return '<div class="realm-atlas stack" style="--realm-edge:'+realm.wall+'">'+
+    '<div class="atlas-map local-map" style="--map-ratio:'+bounds[2]+'/'+bounds[3]+'">'+mapBackdrop([id],'local',bounds)+
+    realm.cities.map((_,index)=>
+      cityPin(id,index,own.cities[index],bounds,'local',chosen===index,cityChange(previous?.cities[index],own.cities[index]))).join('')+
+    '</div>'+cityDetail(id,chosen,own.cities[chosen],cityChange(previous?.cities[chosen],own.cities[chosen]),editable)+'</div>';
+}
