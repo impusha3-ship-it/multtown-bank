@@ -109,7 +109,10 @@ function host() {
     data.teamKeys.map((teamKey,id) => '<button class="quiet" data-do="copy" data-team="' + id + '">' + countries[id] + ' · копировать</button>').join('') +
     '</div></details><details class="panel" id="host-orders"><summary>Приказы ведущего · ' + Object.keys(data.orders).length + '</summary>' +
     Object.entries(data.orders).map(([id,order]) => '<p>' + countries[id] + ' · ' + order.map(item => esc(actionText(item))).join(', ') + (order.length ? '' : 'пустой приказ') + '</p>').join('') +
-    '</details>';
+    '</details><details class="panel" id="host-private"><summary>Закрытые данные стран</summary><div class="columns">' +
+    data.state.countries.map(country => '<div class="log-item"><strong>' + esc(country.name) + '</strong><p>Бюджет ' + money(country.cash) +
+      ' $ · Бомб ' + country.bombs.length + ' · Щиты ' + (country.cities.flatMap((city,index) => city.shield ? index+1 : []).join(', ') || 'нет') +
+      '</p></div>').join('') + '</div></details>';
 }
 const options = (values, selected) => values.map(([value,label]) =>
   '<option value="' + esc(value) + '"' + (String(value) === String(selected) ? ' selected' : '') + '>' + esc(label) + '</option>').join('');
@@ -149,7 +152,7 @@ function diplomacy() {
       '<p>Предложение союза отправлено · ' + countries[other] + '</p>';
     return [];
   }).join('');
-  return '<section class="panel stack"><h2>Дипломатия</h2><p class="muted">После подтверждения послы встречаются в зале. Союз фиксирует договорённость и действует до разрыва.</p>' +
+  return '<section class="panel stack"><h2>Дипломатия</h2><p class="muted">После подтверждения послы встречаются в зале. Союзы публикуются по завершении переговоров и действуют до разрыва.</p>' +
     '<label>Страна<select id="diplomat">' + targetOptions(choice.diplomat) + '</select></label><div class="row">' +
     '<button data-do="meet">Пригласить посла</button><button class="quiet" data-do="ally">Предложить союз</button>' +
     '<button class="quiet" data-do="break">Разорвать союз</button></div>' + list + '</section>';
@@ -355,7 +358,7 @@ document.querySelector('#rule-content').innerHTML = '<h3>Цель и старт<
   'Команда без городов продолжает обсуждение, её приказы закрываются. Изменения экологии складываются, затем значение ограничивается диапазоном 0–100%. ' +
   'При 0% экологии победителя нет. При одной стране с целыми городами или отсутствии целых городов партия может завершиться досрочно.</p>' +
   '<h3>Что видят другие страны</h3><p>Публичны уровень жизни, экология, союзы, санкции и события ударов. Бюджет, приказы, щиты, бомбы и разведка доступны только стране и ведущему.</p>' +
-  '<p><a href="rules.md" target="_blank" rel="noopener">Полные правила и сценарий ведущего</a></p>';
+  '<p><a href="rules.md" download="Мировое господство — правила.md">Скачать полные правила и сценарий ведущего</a></p>';
 if (room) {
   load();
   setInterval(load,2200);
