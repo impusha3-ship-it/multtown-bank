@@ -246,10 +246,16 @@ function draw() {
   const atlas = (data.view.phase === 'end' && !data.view.practice) ? '' : worldAtlas(data.view,{
     chosen:selectedWorld,previous:previous?.view,ready:data.ready ?? [],connected:data.connected,projector:project,
   });
-  app.innerHTML = '<div class="stack">' + status() + (data.role === 0 ? host() : data.role > 0 ? team() : '') +
-    projectorNews() + report(data.view,esc) + (atlas && data.role > 0 ? '<details class="panel atlas-fold" id="world-fold"><summary>Общая карта мира</summary>'+atlas+'</details>' : atlas) +
-    publicDiplomacy() +
-    '<div id="events" tabindex="-1">' + events() + '</div></div>';
+  const scene = events();
+  if (project && atlas && data.role === null) {
+    app.innerHTML = '<div class="projector-deck"><aside class="projector-hud stack">' + status() + projectorNews() +
+      publicDiplomacy() + (scene ? '<details id="hud-events" class="panel"><summary>Лента раунда</summary><div id="events" tabindex="-1">'+
+      scene+'</div></details>' : '') + '</aside>' + atlas + '</div>';
+  } else {
+    app.innerHTML = '<div class="stack">' + status() + (data.role === 0 ? host() : data.role > 0 ? team() : '') +
+      projectorNews() + report(data.view,esc) + (atlas && data.role > 0 ? '<details class="panel atlas-fold" id="world-fold"><summary>Общая карта мира</summary>'+atlas+'</details>' : atlas) +
+      publicDiplomacy() + '<div id="events" tabindex="-1">' + scene + '</div></div>';
+  }
   for (const id of existingDetails) document.getElementById(id)?.toggleAttribute('open',opened.has(id));
   if (app.querySelector('.atlas-scroll')) app.querySelector('.atlas-scroll').scrollLeft = mapScroll;
   if (focusedId && focusedId !== 'app') document.getElementById(focusedId)?.focus({preventScroll:true});
@@ -395,6 +401,8 @@ app.addEventListener('click', event => {
   if (event.target.closest('a[data-do="jump-events"]')) {
     event.preventDefault();
     const panel = document.querySelector('#events');
+    const details = panel.closest('details');
+    if (details) details.open = true;
     panel.focus();
     panel.scrollIntoView({block:'nearest'});
     return;

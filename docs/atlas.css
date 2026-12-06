@@ -80,3 +80,29 @@
   .city-shortcuts{gap:.3rem}.local-map .city-pin svg{width:clamp(46px,15cqw,69px)}
 }
 @media(prefers-reduced-motion:reduce){.pin-grown svg,.portrait-grown,.pin-fallen svg,.portrait-fallen,.portrait-blocked{animation:none}}
+
+.projector-deck{display:grid;gap:.8rem;min-width:0}
+.projector-hud{min-width:0}
+.projector-hud #hud-events{padding:.5rem .65rem}
+.projector-hud #events>section{padding:.4rem 0 0;border:0;background:transparent}
+.projector-hud #events h2{display:none}
+.projector-hud #events .log{font-size:.77rem;max-height:11rem}
+@media(min-width:900px){
+  .projector:has(.projector-deck){padding-inline:clamp(.85rem,2vw,1.65rem)}
+  .projector-deck{grid-template-columns:clamp(172px,15.75vw,242px) minmax(0,1fr);align-items:start}
+  .projector-deck .atlas-projection .world-map{min-width:0}
+  .projector-deck .atlas-projection .atlas-scroll,.projector-deck .atlas-projection .atlas-bar{width:min(100%,calc((100dvh - 106px) * 1.8))}
+  .projector-deck .atlas-projection .atlas-bar{margin-bottom:.35rem}
+  .projector-deck .projector-hud>.status{background:linear-gradient(145deg,#21383a,#192e33);border:1px solid #6c7359;border-radius:.65rem;padding:.65rem;gap:.55rem}
+  .projector-deck .status>.row:first-child{display:grid;gap:.52rem;justify-content:stretch;min-width:0}
+  .projector-deck .status .eyebrow{font-size:.7rem;line-height:1.35;overflow-wrap:anywhere}
+  .projector-deck .status h1{font-size:clamp(1.05rem,2.1vw,1.83rem);color:#f4ead0;letter-spacing:-.031em}
+  .projector-deck .status #live-slot{font-size:.77rem}
+  .projector-deck .status .timer{font-size:clamp(2rem,4.55vw,3.8rem)}
+  .projector-deck .status .phase-row{margin-top:0;padding:0;gap:.45rem}
+  .projector-deck .status .phase-track li,.projector-deck .status .ready-total{font-size:.68rem}
+  .projector-deck .status .fullscreen{grid-row:auto;justify-self:start}
+  .projector-deck .status>.row:has(>strong){font-size:.77rem}
+  .projector-deck .projector-news{display:grid;gap:.23rem;font-size:.81rem}
+  .projector-deck .projector-news small{font-size:.68rem}
+}
