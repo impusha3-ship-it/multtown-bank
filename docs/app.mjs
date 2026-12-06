@@ -29,13 +29,29 @@ const saveDraft = () => sessionStorage.setItem(draftKey(),JSON.stringify(draft))
 
 async function rpc(op, payload = {}, code = room, token = key) {
   if (!publishableKey) throw new Error('Для общей комнаты требуется настройка Supabase.');
-  const response = await fetch(url + '/rest/v1/rpc/school_summit_room', {
-    method:'POST', headers:{apikey:publishableKey,'Content-Type':'application/json'},
-    body:JSON.stringify({op,room_code:code,access_key:token,payload}),
-  });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.message || 'Ошибка соединения.');
-  return result;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(),9_000);
+  try {
+    let response;
+    try {
+      response = await fetch(url + '/rest/v1/rpc/school_summit_room', {
+        method:'POST', headers:{apikey:publishableKey,'Content-Type':'application/json'},
+        body:JSON.stringify({op,room_code:code,access_key:token,payload}), signal:controller.signal,
+      });
+    } catch (error) {
+      if (controller.signal.aborted) throw error;
+      throw new Error('Связь с игровой комнатой недоступна. Попробуйте подключиться ещё раз.');
+    }
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.message || 'Игровая комната вернула ошибку.');
+    return result;
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error('Игровая комната не ответила за 9 секунд.');
+    if (error instanceof SyntaxError) throw new Error('Сервер комнаты временно недоступен. Попробуйте подключиться ещё раз.');
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 let noticeTimer;
 function notice(message) {
@@ -299,7 +315,8 @@ async function load() {
     if (version !== signature) { version = signature; draw(); previous = null; }
     else clock();
   } catch (error) {
-    if (!data) app.innerHTML = '<section class="panel stack"><h2>Комната недоступна</h2><p>' + esc(error.message) + '</p><a href="./">К входу</a></section>';
+    if (!data) app.innerHTML = '<section class="panel stack"><h2>Комната недоступна</h2><p>' + esc(error.message) +
+      '</p><div class="row"><button data-do="retry-room">Повторить подключение</button><a href="./">К входу</a></div></section>';
     else notice('Связь с комнатой потеряна. Повторяем подключение.');
   } finally { polling = false; }
 }
@@ -422,6 +439,14 @@ app.addEventListener('click', event => {
   const button = event.target.closest('button[data-do]');
   const action = button?.dataset.do;
   const index = Number(button?.dataset.team);
+  if (action === 'retry-room') {
+    if (!polling) {
+      button.disabled = true;
+      button.textContent = 'Подключаемся…';
+    }
+    load();
+    return;
+  }
   if (action === 'world-city' || action === 'local-city' || action === 'close-world-city') {
     capture();
     if (action === 'local-city') selectedLocal = index%4;
@@ -512,6 +537,7 @@ dialog.addEventListener('click', event => {
   dialog.querySelector(anchor.getAttribute('href'))?.scrollIntoView({block:'start'});
 });
 if (room) {
+  app.innerHTML = '<p class="muted" role="status">Подключаемся к игровой комнате…</p>';
   load();
   setInterval(load,2200);
   setInterval(() => {

@@ -13,4 +13,6 @@
 
 Проверка игровых расчётов и атласа: `node --test game.test.mjs atlas.test.mjs`. Сканируемые приглашения формируются локально браузером с помощью qrcode-generator 2.0.4. Лицензия MIT приложена в `docs/vendor`.
 
+Шрифты Manrope, Literata и IBM Plex Mono загружаются с этого сайта. Лицензии OFL находятся в `docs/fonts`.
+
 [Полные правила](docs/rules.md)
