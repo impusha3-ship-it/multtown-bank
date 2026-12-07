@@ -1,5 +1,6 @@
 import {biomes, namedCity, realms} from './atlas-data.mjs?v=7';
 import {cityChange, markerArt, pointInRealm, portrait, stageFor} from './cities.mjs?v=10';
+import {countryLabel} from './game.mjs?v=6';
 
 const worldBounds = [0,0,1360,755];
 const rivers = [
@@ -101,7 +102,7 @@ function mapBackdrop(ids,scope,bounds) {
 }
 
 export function atlasCover() {
-  const labels=realms.map(({name,label:[x,y]})=>'<text x="'+x+'" y="'+(y+6)+'">'+name+'</text>').join('');
+  const labels=realms.map(({label:[x,y]},id)=>'<text x="'+x+'" y="'+(y+6)+'">'+countryLabel(id)+'</text>').join('');
   return '<div class="atlas-cover" aria-hidden="true"><div class="atlas-map" style="--map-ratio:1360/755">'+
     mapBackdrop(realms.map((_,id)=>id),'cover',worldBounds)+
     '<svg class="cover-labels" viewBox="'+worldBounds.join(' ')+'">'+labels+'</svg></div></div>';
@@ -112,7 +113,7 @@ function cityPin(id,index,state,bounds,scope,selected,change) {
   const status=state.life?state.life+'%':'Руины';
   return '<button class="city-pin'+(state.life?'':' ruin-pin')+(state.shield?' shield-pin':'')+(change?' pin-'+change:'')+
     '" type="button" style="'+xy(x,y,bounds)+'" data-do="'+scope+'-city" data-team="'+(id*4+index)+
-    '" aria-label="'+realms[id].name+', '+name+' · '+status+(state.shield?' · щит':'')+'" aria-pressed="'+selected+'">'+
+    '" aria-label="'+countryLabel(id)+', '+name+' · '+status+(state.shield?' · щит':'')+'" aria-pressed="'+selected+'">'+
     markerArt(id,index,state.life)+'<span class="pin-caption"><b>'+String(index+1)+'</b><span>'+status+'</span></span>'+
     '<span class="'+(scope==='world'?'pin-name':'pin-local-name')+'" aria-hidden="true">'+name+'</span></button>';
 }
@@ -120,7 +121,7 @@ function cityPin(id,index,state,bounds,scope,selected,change) {
 function cityDetail(id,index,city,change,own=false) {
   const stage = stageFor(city.life);
   return '<section class="atlas-inspector'+(own?' own-inspector':'')+'">'+portrait(id,index,city,change)+
-    '<div class="city-detail stack"><p class="eyebrow">'+realms[id].name+' · Город '+(index+1)+'</p><h3>'+namedCity(id,index)+'</h3>'+
+    '<div class="city-detail stack"><p class="eyebrow">'+countryLabel(id)+' · Город '+(index+1)+'</p><h3>'+namedCity(id,index)+'</h3>'+
     '<p class="city-vitals"><strong>'+fmt.format(city.life)+'%</strong> <span>'+stage.title+'</span></p>'+
     (city.income===undefined?'':'<p class="muted">Следующий доход страны · '+fmt.format(city.income)+' $</p>')+
     (city.shield?'<p class="ready-text">Действует щит</p>':'')+
@@ -136,7 +137,7 @@ export function worldAtlas(view,{chosen=null,previous,ready=[],connected,project
     const own=countries[id];
     const status=phase==='orders' ? (ready.includes(id)?'✓':'·') : (phase==='lobby'&&Array.isArray(connected)?(connected.includes(id)?'✓':'·'):'');
     return '<div class="territory-label" style="'+xy(...realm.label,worldBounds)+';--realm-edge:'+realm.wall+
-      '"><strong>'+realm.name+'</strong><span>'+fmt.format(own.average)+'%'+(status?' <b>'+status+'</b>':'')+'</span></div>';
+      '"><strong>'+countryLabel(id)+'</strong><span>'+fmt.format(own.average)+'%'+(status?' <b>'+status+'</b>':'')+'</span></div>';
   }).join('');
   const pins=realms.map((realm,id)=>realm.cities.map((_,index)=>{
     const city={life:countries[id].cities[index].life};

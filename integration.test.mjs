@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import {url, publishableKey} from './docs/config.mjs';
-import {advance, createGame, publicView} from './docs/game.mjs';
+import {advance, applyAllianceChanges, createGame, publicView} from './docs/game.mjs';
 
 const code = randomBytes(4).toString('hex').toUpperCase();
 const teamKeys = Array.from({length:10}, () => randomBytes(24).toString('hex'));
@@ -26,15 +26,19 @@ await call('view',teamKeys[1]);
 assert.deepEqual((await call('view',host)).connected,[0,1]);
 assert.deepEqual((await call('view')).connected,[0,1]);
 async function next() {
-  const {state, orders, revision, now} = await call('view',host);
+  const {state, orders, revision, now, diplomacy} = await call('view',host);
+  state.alliances = applyAllianceChanges(state.alliances,diplomacy ?? []);
   advance(state,orders,now);
   await call('save',host,{state,visible:publicView(state),revision,reset:state.phase === 'talks'});
 }
 await next();
-await call('diplomacy',teamKeys[0],{target:1,event:'meet'});
+await call('diplomacy',teamKeys[0],{target:1,event:'ally'});
 assert.equal((await call('view',teamKeys[1])).diplomacy[0].from,0);
-await call('diplomacy',teamKeys[1],{target:0,event:'accept'});
+await call('diplomacy',teamKeys[1],{target:0,event:'confirm'});
+assert.deepEqual((await call('view')).view.alliances,[]);
+assert.equal((await call('view',teamKeys[0])).diplomacy[0].event,'confirm');
 await next();
+assert.deepEqual((await call('view')).view.alliances,[[1,0]]);
 await call('submit',teamKeys[0],{round:1,order:[{kind:'grow',city:0},{kind:'shield',city:0}]});
 const projector = await call('view');
 assert.deepEqual(projector.ready,[0]);
@@ -57,6 +61,7 @@ const scenarios = {
 };
 await next(); // Debates, round 1
 await next(); // Talks, round 2
+await call('diplomacy',teamKeys[0],{target:1,event:'break'});
 for (let round = 2; round <= 6; round++) {
   await next(); // Orders
   assert.equal((await call('view')).ready,null);
@@ -65,7 +70,13 @@ for (let round = 2; round <= 6; round++) {
   await next(); // Results
   const {view} = await call('view');
   assert.equal(view.round,round);
-  if (round === 2) { assert.equal(view.ecology,97); assert.deepEqual(view.sanctions,[[0,1]]); }
+  if (round === 2) {
+    assert.equal(view.ecology,97);
+    assert.deepEqual(view.sanctions,[[0,1]]);
+    assert.deepEqual(view.alliances,[]);
+    assert.deepEqual((await call('view',teamKeys[0])).team.aidReceipts,[{from:1,amount:50}]);
+    assert.equal(view.countries[0].aidReceipts,undefined);
+  }
   if (round === 4) {
     assert.equal(view.countries[1].cities[0].life,50);
     assert.ok(view.log.some(line => line.includes('удар отражён')));

@@ -1,5 +1,5 @@
 import {url, publishableKey} from './config.mjs';
-import {actions, advance, countries, createGame, living, phaseLabels, price, publicView, sampleOrder, startPractice, validate} from './game.mjs?v=6';
+import {actions, advance, applyAllianceChanges, countries, countryLabel, createGame, living, phaseLabels, price, publicView, sampleOrder, startPractice, validate} from './game.mjs?v=6';
 import {namedCity} from './atlas-data.mjs?v=7';
 import {atlasCover, realmAtlas, worldAtlas} from './atlas.mjs?v=10';
 import {report} from './report.mjs';
@@ -69,9 +69,9 @@ function clock() {
   display.textContent = String(Math.floor(seconds/60)).padStart(2,'0') + ':' + String(seconds%60).padStart(2,'0');
   const turn = document.querySelector('#live-slot');
   if (turn && data.view.phase === 'debate') {
-    const speakers = data.view.countries.filter(living);
+    const speakers = data.view.countries.flatMap((country,id) => living(country) ? [id] : []);
     const slot = Math.max(0,Math.floor((300000-left)/25000));
-    turn.textContent = speakers[slot] ? 'Слово стране «' + speakers[slot].name + '»' : 'Выступления завершены';
+    turn.textContent = speakers[slot] !== undefined ? 'Слово стране «' + countryLabel(speakers[slot]) + '»' : 'Выступления завершены';
   } else if (turn && data.view.phase === 'talks') {
     turn.textContent = data.view.practice ? 'Обсудите учебный ход' : 'Окно переговоров ' + (left > 240000 ? '1' : '2') + ' из 2';
   }
@@ -125,22 +125,21 @@ function status() {
 }
 const accents = ['#9ae3c7','#c7b9ff','#a2d4ff','#ffcc87','#ffc0bb','#98e4ee','#d7ec9b','#e2b3ec','#b1c2ff','#e1b794'];
 function publicDiplomacy() {
-  const {countries: list, alliances, sanctions} = data.view;
-  return (alliances.length ? '<p class="muted">Союзы · ' + alliances.map(([a,b]) => esc(list[a].name) + ' и ' + esc(list[b].name)).join(' · ') + '</p>' : '') +
+  const {alliances, sanctions} = data.view;
+  return (alliances.length ? '<section class="panel stack public-allies" aria-labelledby="public-allies-title"><h2 id="public-allies-title">Союзы</h2>' +
+    '<ul>' + alliances.map(([a,b]) => '<li>' + countryLabel(a) + ' и ' + countryLabel(b) + '</li>').join('') + '</ul></section>' : '') +
     (sanctions.length ? '<details class="panel" id="sanctions"><summary>Действующие санкции</summary>' +
-      sanctions.map(([a,b]) => '<p>' + esc(list[a].name) + ' → ' + esc(list[b].name) + '</p>').join('') + '</details>' : '');
+      sanctions.map(([a,b]) => '<p>' + countryLabel(a) + ' → ' + countryLabel(b) + '</p>').join('') + '</details>' : '');
 }
 function events() {
-  if (!data.view.log.length) return '';
-  return '<section class="panel"><h2>События раунда</h2><div class="log">' +
-    data.view.log.slice(-40).reverse().map(line => '<p class="log-item">' + esc(line) + '</p>').join('') + '</div></section>';
-}
-function projectorNews() {
   const lines = data.view.log;
-  if (!project || !lines.length || data.view.phase !== 'results') return '';
-  const important = [...lines].reverse().find(line => /город разрушен|удар отражён/.test(line)) ?? lines.at(-1);
-  return '<a class="projector-news" href="#events" data-do="jump-events"><strong>Последние события</strong><span>' +
-    esc(important) + '</span><small>Все события · ' + lines.length + '</small></a>';
+  if (!lines.length && data.view.phase !== 'results') return '';
+  return '<section class="panel stack round-events" aria-labelledby="round-events-title"><h2 id="round-events-title">События раунда</h2>' +
+    (lines.length ? '<div class="log">' + lines.map(line => '<p class="log-item">' + esc(line) + '</p>').join('') + '</div>' :
+      '<p class="muted">Публичная лента пуста.</p>') + '</section>';
+}
+function debateCall(phase) {
+  return phase === 'debate' ? '<p class="debate-call" role="status">Просьба президентов пройти к общему столу для обсуждения деталей</p>' : '';
 }
 function host() {
   const {phase, paused, practice} = data.view;
@@ -156,26 +155,26 @@ function host() {
       'Оставьте пульт ведущего открытым, чтобы фазы сменялись по таймеру.') + '</p></section>' +
     '<details class="panel" id="host-links"' + (phase === 'lobby' ? ' open' : '') + '><summary>Подключение команд' +
     (Array.isArray(data.connected) ? ' · ' + data.connected.length + ' из ' + countries.length : '') + '</summary><div class="invite-grid">' +
-    data.teamKeys.map((teamKey,id) => '<div class="invite-row"><div><strong>' + countries[id] + '</strong><p class="' +
+    data.teamKeys.map((teamKey,id) => '<div class="invite-row"><div><strong>' + countryLabel(id) + '</strong><p class="' +
       (data.connected?.includes(id) ? 'ready-text' : 'muted') + '">' + (Array.isArray(data.connected) ?
       (data.connected.includes(id) ? 'Подключилась' : 'Ждём подключения') : 'Статус недоступен') +
-      '</p></div><div class="row"><button class="quiet" data-do="copy" data-team="' + id + '" aria-label="Скопировать ссылку для страны «' + countries[id] +
-      '»">Ссылка</button><button class="quiet" data-do="qr" data-team="' + id + '" aria-label="Показать QR-код для страны «' + countries[id] + '»">QR</button></div></div>').join('') +
+      '</p></div><div class="row"><button class="quiet" data-do="copy" data-team="' + id + '" aria-label="Скопировать ссылку для страны «' + countryLabel(id) +
+      '»">Ссылка</button><button class="quiet" data-do="qr" data-team="' + id + '" aria-label="Показать QR-код для страны «' + countryLabel(id) + '»">QR</button></div></div>').join('') +
     '</div></details><details class="panel" id="host-orders"><summary>Приказы ведущего · ' + Object.keys(data.orders).length + '</summary>' +
-    Object.entries(data.orders).map(([id,order]) => '<p>' + countries[id] + ' · ' + order.map(item => esc(actionText(item,Number(id)))).join(', ') + (order.length ? '' : 'пустой приказ') + '</p>').join('') +
+    Object.entries(data.orders).map(([id,order]) => '<p>' + countryLabel(id) + ' · ' + order.map(item => esc(actionText(item,Number(id)))).join(', ') + (order.length ? '' : 'пустой приказ') + '</p>').join('') +
     '</details><details class="panel" id="host-private"><summary>Закрытые данные стран</summary><div class="columns">' +
-    data.state.countries.map(country => '<div class="log-item"><strong>' + esc(country.name) + '</strong><p>Бюджет ' + money(country.cash) +
+    data.state.countries.map((country,id) => '<div class="log-item"><strong>' + countryLabel(id) + '</strong><p>Бюджет ' + money(country.cash) +
       ' $ · Бомб ' + country.bombs.length + ' · Щиты ' + (country.cities.flatMap((city,index) => city.shield ? index+1 : []).join(', ') || 'нет') +
       '</p></div>').join('') + '</div></details>';
 }
 const options = (values, selected) => values.map(([value,label]) =>
   '<option value="' + esc(value) + '"' + (String(value) === String(selected) ? ' selected' : '') + '>' + esc(label) + '</option>').join('');
-const targetOptions = selected => options(countries.map((name,id) => [id,name]).filter(([id]) => id !== data.role-1),selected);
+const targetOptions = selected => options(countries.map((_,id) => [id,countryLabel(id)]).filter(([id]) => id !== data.role-1),selected);
 const townOptions = (country,list,selected) => options(list.map((city,id) =>
   [id,(id+1) + '. ' + namedCity(country,id) + ' · ' + city.life + '%']).filter(([id]) => list[id].life),selected);
 function actionText(item, owner = data.role-1) {
   if (!item || !Object.hasOwn(actions,item.kind)) return 'Неизвестное действие';
-  return actions[item.kind][0] + (Number.isInteger(item.target) ? ' · ' + (countries[item.target] ?? 'неизвестная страна') : '') +
+  return actions[item.kind][0] + (Number.isInteger(item.target) ? ' · ' + countryLabel(item.target) : '') +
     (Number.isInteger(item.city) ? ' · ' + namedCity(Number.isInteger(item.target) ? item.target : owner,item.city) : '') +
     ' · ' + (price(item) ? money(price(item)) : '0');
 }
@@ -207,24 +206,33 @@ function actionChoices() {
 }
 function diplomacy() {
   const id = data.role-1;
-  const windowNo = remaining() > 240000 ? 1 : 2;
-  const present = data.diplomacy ?? [];
-  const list = present.flatMap(item => {
-    const received = item.to === id, other = received ? item.from : item.to;
-    if (item.event === 'meet' && item.window === windowNo) {
-      const accepted = present.some(entry => entry.event === 'accept' && entry.window === windowNo && entry.from === item.to && entry.to === item.from);
-      if (accepted) return '<p>Встреча подтверждена · ' + countries[other] + '</p>';
-      return received ? '<p>' + countries[other] + ' приглашает на встречу <button data-do="accept" data-team="' + other + '">Принять</button></p>' :
-        '<p>Приглашение отправлено · ' + countries[other] + '</p>';
-    }
-    if (item.event === 'ally') return received ? '<p>' + countries[other] + ' предлагает союз <button data-do="confirm" data-team="' + other + '">Принять</button></p>' :
-      '<p>Предложение союза отправлено · ' + countries[other] + '</p>';
-    return [];
-  }).join('');
-  return '<section class="panel stack"><h2>Дипломатия</h2><p class="muted">После подтверждения послы встречаются в зале. Союзы публикуются по завершении переговоров и действуют до разрыва.</p>' +
+  const offers = (data.diplomacy ?? []).filter(item => item.event === 'ally');
+  const list = offers.map(({from,to}) => to === id
+    ? '<div class="row"><span>' + countryLabel(from) + ' предлагает союз</span><button data-do="confirm" data-team="' + from + '">Принять союз</button></div>'
+    : '<p>Предложение союза отправлено стране «' + countryLabel(to) + '».</p>').join('');
+  return '<section class="panel stack"><h2>Дипломатия</h2><p class="muted">О встречах послы договариваются устно в зале. ' +
+    'Подтверждённый союз виден обеим командам сразу и появляется на общей карте после переговоров.</p>' +
     '<label>Страна<select id="diplomat">' + targetOptions(choice.diplomat) + '</select></label><div class="row">' +
-    '<button data-do="meet">Пригласить посла</button><button class="quiet" data-do="ally">Предложить союз</button>' +
+    '<button data-do="ally">Предложить союз</button>' +
     '<button class="quiet" data-do="break">Разорвать союз</button></div>' + list + '</section>';
+}
+function teamAllies(id,game) {
+  const partners = pairs => new Set(pairs.flatMap(([a,b]) => a === id ? [b] : b === id ? [a] : []));
+  const published = partners(game.alliances);
+  const current = game.phase === 'talks' ? partners(applyAllianceChanges(game.alliances,data.diplomacy ?? [])) : published;
+  const pending = current.size !== published.size || [...current].some(ally => !published.has(ally));
+  return '<div class="team-allies"><strong>Союзники</strong>' +
+    (current.size ? '<ul>' + [...current].sort((a,b) => a-b).map(ally =>
+      '<li>' + countryLabel(ally) + '</li>').join('') + '</ul>' : '<span class="muted">Союзов пока нет</span>') +
+    (pending ? '<small class="muted">Общий экран обновится после переговоров.</small>' : '') + '</div>';
+}
+function teamIncome(country) {
+  const transfers = country.aidReceipts ?? [];
+  if (country.roundIncome == null && !transfers.length) return '';
+  return '<div class="team-income"><strong>Поступления в казну</strong><ul>' +
+    (country.roundIncome == null ? '' : '<li>Доход от городов · +' + money(country.roundIncome) + ' $</li>') +
+    transfers.map(({from,amount}) => '<li>Перевод от страны «' + countryLabel(from) + '» · +' + money(amount) + ' $</li>').join('') +
+    '</ul>' + (transfers.length ? '<small class="muted">Переводы за раунд ' + country.aidRound + '.</small>' : '') + '</div>';
 }
 function team() {
   const {team:own,view:game} = data;
@@ -250,12 +258,12 @@ function team() {
     game.phase === 'results' ? 'Посмотрите результаты на общем экране.' :
     game.practice && game.phase === 'end' ? 'Дождитесь начала зачётной игры. Используйте ту же ссылку.' : 'Сверьтесь с общим экраном.';
   const practiceHint = game.practice && editable ? '<div class="action-detail stack"><p><strong>Попробуйте учебный приказ.</strong> ' +
-    (id === 0 ? 'У вас уже есть готовая бомба для удара по городу 1 Бореалии.' :
+    (id === 0 ? 'У вас уже есть готовая бомба для удара по городу 1 страны «' + countryLabel(1) + '».' :
       id === 1 ? 'Поставьте щит на город 1, чтобы перехватить учебную бомбу.' : 'Попробуйте развить город 1.') +
     '</p><button class="quiet" data-do="sample">' + (draft.length ? 'Заменить черновик учебным примером' : 'Загрузить учебный приказ') + '</button></div>' : '';
   return '<div class="layout team-layout'+(editable?'':' team-idle')+'"><section class="panel stack team-summary realm-panel" style="--accent:' + accents[id] + '"><div class="row spread"><h2>Страна «' +
-    esc(own.name) + '»</h2><div class="treasury"><span>Казна</span><strong class="mono">' +
-    money(own.cash) + ' $</strong></div></div><p class="muted">' + instruction + '</p>' +
+    countryLabel(id) + '»</h2><div class="treasury"><span>Казна</span><strong class="mono">' +
+    money(own.cash) + ' $</strong></div></div>' + teamAllies(id,game) + teamIncome(own) + '<p class="muted">' + instruction + '</p>' +
     realmAtlas(id,own,{chosen:selectedLocal,previous:previous?.team,editable}) +
     '<p>Технология · ' + (own.tech ? 'открыта в раунде ' + own.tech : 'закрыта') +
     '</p><p>Готовых бомб · ' + own.bombs.filter(round => round <= game.round).length + ' из ' + own.bombs.length + '</p>' +
@@ -294,14 +302,16 @@ function draw() {
     chosen:selectedWorld,previous:previous?.view,ready:data.ready ?? [],connected:data.connected,projector:project,
   });
   const scene = events();
+  const results = data.view.phase === 'results';
+  const announcement = debateCall(data.view.phase);
+  const after = !results && scene ? '<details id="hud-events" class="panel"><summary>Лента раунда</summary>' + scene + '</details>' : '';
   if (project && atlas && data.role === null) {
-    app.innerHTML = '<div class="projector-deck"><aside class="projector-hud stack">' + status() + projectorNews() +
-      publicDiplomacy() + (scene ? '<details id="hud-events" class="panel"><summary>Лента раунда</summary><div id="events" tabindex="-1">'+
-      scene+'</div></details>' : '') + '</aside>' + atlas + '</div>';
+    app.innerHTML = announcement + '<div class="projector-deck"><aside class="projector-hud stack">' + status() +
+      (results ? scene : '') + publicDiplomacy() + after + '</aside>' + atlas + '</div>';
   } else {
-    app.innerHTML = '<div class="stack">' + status() + (data.role === 0 ? host() : data.role > 0 ? team() : '') +
-      projectorNews() + report(data.view,esc) + (atlas && data.role > 0 ? '<details class="panel atlas-fold" id="world-fold"><summary>Общая карта мира</summary>'+atlas+'</details>' : atlas) +
-      publicDiplomacy() + '<div id="events" tabindex="-1">' + scene + '</div></div>';
+    app.innerHTML = '<div class="stack">' + status() + announcement + (results ? scene : '') + (data.role === 0 ? host() : data.role > 0 ? team() : '') +
+      report(data.view) + (atlas && data.role > 0 ? '<details class="panel atlas-fold" id="world-fold"><summary>Общая карта мира</summary>'+atlas+'</details>' : atlas) +
+      publicDiplomacy() + after + '</div>';
   }
   for (const id of existingDetails) document.getElementById(id)?.toggleAttribute('open',opened.has(id));
   if (app.querySelector('.atlas-scroll')) app.querySelector('.atlas-scroll').scrollLeft = mapScroll;
@@ -309,12 +319,6 @@ function draw() {
   else if (savedAction) [...app.querySelectorAll('button[data-do]')].find(button =>
     ['do','kind','team'].every(attr => button.dataset[attr] === savedAction.dataset[attr]))?.focus({preventScroll:true});
   clock();
-}
-function updateAlliances(state, events) {
-  for (const {from,to,event} of events ?? []) {
-    if (event === 'confirm' && !state.alliances.some(pair => pair.includes(from) && pair.includes(to))) state.alliances.push([from,to]);
-    if (event === 'break') state.alliances = state.alliances.filter(pair => !(pair.includes(from) && pair.includes(to)));
-  }
 }
 async function load() {
   const requestRoute = routeVersion;
@@ -324,8 +328,7 @@ async function load() {
     const fresh = await rpc('view');
     if (requestRoute !== routeVersion) return;
     clockOffset = fresh.now-Date.now();
-    const windowNo = (fresh.view.paused ?? fresh.view.deadline-fresh.now) > 240000 ? 1 : 2;
-    const signature = JSON.stringify([fresh.view,fresh.ready,fresh.connected,fresh.diplomacy,fresh.team,fresh.role === 0 ? fresh.revision : null,windowNo]);
+    const signature = JSON.stringify([fresh.view,fresh.ready,fresh.connected,fresh.diplomacy,fresh.team,fresh.role === 0 ? fresh.revision : null]);
     if (data) capture();
     previous = data?.view?.session === fresh.view.session && data.view.phase !== 'results' && fresh.view.phase === 'results' ? data : null;
     data = fresh;
@@ -355,7 +358,7 @@ async function showQr(teamId) {
   const qr = qrFactory(0,'M');
   qr.addData(invite);
   qr.make();
-  const country = countries[teamId];
+  const country = countryLabel(teamId);
   const canvas = document.querySelector('#invite-canvas');
   const size = qr.getModuleCount();
   const pixel = 6, margin = 4;
@@ -421,7 +424,7 @@ async function command(action, teamId, automatic = false) {
       validate(gameForTeam(),data.role-1,draft);
       await rpc('submit',{round:data.view.round,order:draft});
       notice('Приказ принят.');
-    } else if (['meet','accept','ally','confirm','break'].includes(action)) {
+    } else if (['ally','confirm','break'].includes(action)) {
       const target = teamId ?? Number(document.querySelector('#diplomat').value);
       await rpc('diplomacy',{target,event:action});
       notice('Действие принято.');
@@ -435,7 +438,7 @@ async function command(action, teamId, automatic = false) {
       const state = action === 'practice' ? startPractice(latest.now) : reset ? createGame() : latest.state;
       if (!state) return;
       if (action === 'advance') {
-        updateAlliances(state,latest.diplomacy);
+        state.alliances = applyAllianceChanges(state.alliances,latest.diplomacy ?? []);
         advance(state,latest.orders,latest.now);
       } else if (action === 'scoring') advance(state,{},latest.now);
       else if (action === 'pause') {
@@ -451,15 +454,6 @@ async function command(action, teamId, automatic = false) {
   finally { busy = false; }
 }
 app.addEventListener('click', event => {
-  if (event.target.closest('a[data-do="jump-events"]')) {
-    event.preventDefault();
-    const panel = document.querySelector('#events');
-    const details = panel.closest('details');
-    if (details) details.open = true;
-    panel.focus();
-    panel.scrollIntoView({block:'nearest'});
-    return;
-  }
   const button = event.target.closest('button[data-do]');
   const action = button?.dataset.do;
   const index = Number(button?.dataset.team);
@@ -543,6 +537,7 @@ document.querySelector('#rule-content').innerHTML = '<nav class="help-nav" aria-
   '<h3>Цель и старт</h3><p>У страны четыре города с уровнем жизни 50% и 1 000 игровых долларов. ' +
   'Побеждает страна с самым высоким средним уровнем жизни по четырём городам. Уничтоженный город считается за 0%. При равенстве победа общая.</p>' +
   '<h3>Как проходит раунд</h3><p>8 минут на переговоры, 5 на приказы, 2 на итоги и 5 на дебаты. На переговоры выходит один посол от страны. ' +
+  'О встречах послы договариваются устно. Союз обе стороны подтверждают на сайте. Список союзников находится под названием страны, а на общем экране союзы появляются после переговоров. ' +
   'Секретарь составляет один приказ от всей команды, до 32 действий. Последний подтверждённый приказ засчитывается. Пустой приказ сохраняет средства. ' +
   'В дебатах у каждой страны с целыми городами 25 секунд.</p><h3 id="help-actions">Действия и цены</h3><table><thead><tr><th>Действие</th><th>Цена</th><th>Результат</th></tr></thead><tbody>' +
   Object.entries(actions).map(([kind,[label,cost,description]]) => '<tr><td>' + label + '</td><td>' + (kind === 'aid' ? 'Сумма перевода' : cost) + '</td><td>' + description + '</td></tr>').join('') +

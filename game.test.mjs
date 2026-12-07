@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createGame, startPractice, advance, resolve, income, publicView, validate } from './docs/game.mjs';
+import { createGame, startPractice, advance, resolve, income, publicView, validate, applyAllianceChanges } from './docs/game.mjs';
 
 test('доход зависит от жизни, экологии и санкций', () => {
   const game = createGame();
@@ -25,14 +25,54 @@ test('технология и бомбы действуют с задержко�
   assert.equal(game.countries[1].cities[0].shield, false);
 });
 
-test('публичное табло скрывает финансовую помощь и закрытые данные', () => {
+test('получатель видит сумму и отправителя помощи, табло скрывает перевод и закрытые данные', () => {
   const game = createGame();
   resolve(game, { 0: [{ kind: 'aid', target: 1, amount: 25 }] });
   const view = publicView(game);
   assert.equal(game.countries[1].cash, 1025);
+  assert.deepEqual(game.countries[1].aidReceipts, [{from:0,amount:25}]);
+  assert.deepEqual(game.countries[0].aidReceipts, []);
   assert.equal(view.countries[1].cash, undefined);
+  assert.equal(view.countries[1].aidReceipts, undefined);
   assert.equal(view.countries[1].cities[0].shield, undefined);
-  assert.deepEqual(view.log, []);
+  assert.deepEqual(view.log, ['1. Аврора · приказ обработан']);
+});
+
+test('лента общая: показывает развитие Веги и факт обработки закрытого приказа Авроры', () => {
+  const game = createGame();
+  resolve(game, {0:[{kind:'shield',city:0}],2:[{kind:'grow',city:0}]});
+  assert.deepEqual(publicView(game).log, [
+    '3. Вега · развитие города 1',
+    '1. Аврора · приказ обработан',
+  ]);
+  assert.equal(game.countries[0].cities[0].shield,true);
+});
+
+test('поступления от нескольких стран сохраняются отдельно от дохода раунда', () => {
+  const game = createGame();
+  resolve(game,{0:[{kind:'aid',target:2,amount:25}],1:[{kind:'aid',target:2,amount:75}]});
+  assert.deepEqual(game.countries[2].aidReceipts,[{from:0,amount:25},{from:1,amount:75}]);
+  game.phase = 'debate';
+  advance(game);
+  assert.equal(game.countries[2].roundIncome,400);
+  assert.equal(game.countries[2].cash,1500);
+  resolve(game,{});
+  assert.deepEqual(game.countries[2].aidReceipts,[]);
+});
+
+test('предложение союза остаётся частным до подтверждения, изменения не трогают опубликованные пары', () => {
+  const published = [[0,2],[3,4]];
+  const pending = [
+    {from:0,to:1,event:'ally'},
+    {from:5,to:0,event:'meet'},
+    {from:0,to:5,event:'accept'},
+    {from:2,to:0,event:'break'},
+    {from:1,to:0,event:'confirm'},
+    {from:0,to:1,event:'confirm'},
+  ];
+  assert.deepEqual(applyAllianceChanges(published,pending.slice(0,3)),published);
+  assert.deepEqual(applyAllianceChanges(published,pending),[[3,4],[1,0]]);
+  assert.deepEqual(published,[[0,2],[3,4]]);
 });
 
 test('тренировка длится один короткий раунд, после неё зачёт стартует с нуля', () => {

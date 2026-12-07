@@ -298,3 +298,51 @@ dialog:not(#invite-qr) a,.help-roles h4 { color: #405333; }
   #rule-content th:first-child { width: 31%; }
   #rule-content th:nth-child(2) { width: 19%; }
 }
+
+.team-allies,.team-income {
+  display: grid;
+  gap: .28rem;
+  min-width: 0;
+  padding: .55rem .65rem;
+  border: 1px solid #73664e;
+  border-radius: .24rem;
+  background: #373429;
+}
+.team-allies ul,.team-income ul,.public-allies ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.team-allies ul { display: flex; flex-wrap: wrap; gap: .3rem .5rem; }
+.team-allies li {
+  color: #eef4d9;
+  background: #48533b;
+  border: 1px solid #778257;
+  padding: .1rem .42rem;
+  border-radius: .22rem;
+}
+.team-income ul,.public-allies ul { max-height: 8rem; overflow: auto; }
+.public-allies,.projector-hud .round-events { padding: .65rem; gap: .35rem; }
+.public-allies h2,.round-events h2 { font-family: var(--book); }
+.projector-hud :is(.public-allies,.round-events) h2 { font-size: 1rem; text-wrap: initial; }
+.projector-hud :is(.public-allies li,.round-events .log) { font-size: .79rem; }
+.projector-hud details .round-events { padding: .45rem 0 0; border: 0; background: transparent; }
+
+.debate-call {
+  padding: .65em .8em;
+  border: 1px solid #ac935f;
+  border-radius: .3rem;
+  color: #f7e6bc;
+  background: #46402e;
+  font: 700 clamp(1.25rem,2.4vw,2.15rem)/1.22 var(--book);
+  text-align: center;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+.projector>.debate-call { margin-bottom: .65rem; }
+@media(min-width:900px){
+  .projector:has(.debate-call) .projector-deck .atlas-projection :is(.atlas-scroll,.atlas-bar) {
+    width: min(100%,calc((100dvh - 260px) * 1.8));
+  }
+}
+
