@@ -6,8 +6,9 @@ import {advance, applyAllianceChanges, createGame, publicView} from './docs/game
 const code = randomBytes(4).toString('hex').toUpperCase();
 const teamKeys = Array.from({length:10}, () => randomBytes(24).toString('hex'));
 const host = randomBytes(24).toString('hex');
+const api = process.env.SUMMIT_TEST_API ?? url;
 async function call(op, key = '', payload = {}) {
-  const response = await fetch(url + '/rest/v1/rpc/school_summit_room', {
+  const response = await fetch(api + '/rest/v1/rpc/school_summit_room', {
     method:'POST',
     headers:{apikey:publishableKey, 'content-type':'application/json', origin:'https://impusha3-ship-it.github.io'},
     body:JSON.stringify({op, room_code:code, access_key:key, payload}),
@@ -31,14 +32,27 @@ async function next() {
   advance(state,orders,now);
   await call('save',host,{state,visible:publicView(state),revision,reset:state.phase === 'talks'});
 }
+await assert.rejects(next(),/готовности всех десяти команд/);
+const makeSetup = id => ({ready:true,name:id === 0 ? 'Новая Эра' : game.countries[id].name,
+  cities:['Порт Надежды','Верхний город','Речная долина','Крепость']});
+await assert.rejects(call('setup','',makeSetup(0)),/подготовке/);
+await assert.rejects(call('setup',teamKeys[0],{...makeSetup(0),cities:['Порт']}),/название каждого города/);
+await Promise.all(teamKeys.map((teamKey,id) => call('setup',teamKey,makeSetup(id))));
+await call('setup',teamKeys[0],{ready:false});
+await assert.rejects(next(),/готовности всех десяти команд/);
+await call('setup',teamKeys[0],makeSetup(0));
+const lobby = await call('view');
+assert.equal(lobby.prepared.length,10);
+assert.equal(lobby.view.countries[0].name,'Новая Эра');
+assert.equal(lobby.view.countries[0].cities[0].name,'Порт Надежды');
 await next();
+await assert.rejects(call('setup',teamKeys[0],makeSetup(0)),/подготовке/);
 await call('diplomacy',teamKeys[0],{target:1,event:'ally'});
 assert.equal((await call('view',teamKeys[1])).diplomacy[0].from,0);
 await call('diplomacy',teamKeys[1],{target:0,event:'confirm'});
 assert.deepEqual((await call('view')).view.alliances,[]);
 assert.equal((await call('view',teamKeys[0])).diplomacy[0].event,'confirm');
-await next();
-assert.deepEqual((await call('view')).view.alliances,[[1,0]]);
+await call('submit',teamKeys[0],{round:1,order:[{kind:'grow',city:1}]});
 await call('submit',teamKeys[0],{round:1,order:[{kind:'grow',city:0},{kind:'shield',city:0}]});
 const projector = await call('view');
 assert.deepEqual(projector.ready,[0]);
@@ -48,7 +62,12 @@ assert.equal(projector.teamKeys,null);
 assert.equal((await call('view',teamKeys[1])).order,null);
 await assert.rejects(call('save',teamKeys[0],{}),/ведущий/);
 await next();
-assert.equal((await call('view')).view.countries[0].cities[0].life,60);
+const firstResults = (await call('view')).view;
+assert.equal(firstResults.phase,'results');
+assert.deepEqual(firstResults.alliances,[[1,0]]);
+assert.equal(firstResults.countries[0].cities[0].life,60);
+assert.equal(firstResults.countries[0].cities[1].life,50);
+await assert.rejects(call('submit',teamKeys[0],{round:1,order:[]}),/закрыты/);
 const country = await call('view',teamKeys[0]);
 assert.equal(country.team.cash,550);
 assert.equal(country.team.cities[0].shield,true);
@@ -63,7 +82,6 @@ await next(); // Debates, round 1
 await next(); // Talks, round 2
 await call('diplomacy',teamKeys[0],{target:1,event:'break'});
 for (let round = 2; round <= 6; round++) {
-  await next(); // Orders
   assert.equal((await call('view')).ready,null);
   const entries = Object.entries(scenarios[round]);
   await Promise.all(entries.map(([id,order]) => call('submit',teamKeys[id],{round,order})));

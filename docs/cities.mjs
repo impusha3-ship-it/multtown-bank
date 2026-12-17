@@ -1,4 +1,5 @@
 import {biomes, namedCity, realms} from './atlas-data.mjs?v=7';
+import {esc} from './markup.mjs';
 
 const sites = [
   [[47,113],[77,126],[109,127],[148,120],[169,110],[63,93],[144,91],[39,100],[185,116],[123,134],[85,106]],
@@ -166,7 +167,7 @@ export function portrait(country,index,state,change = '') {
       sites[index].slice(0,7).map(([x,y],i)=>shape('M'+(x-5)+' '+y+'l3 -'+(5+i%4*3)+' 4 4 5 1 3 6Z',i%2?'#736858':'#74665c')).join('') +
       dot(114,104,17,'#3a3331','opacity=".7"') + dot(110,84,12,'#8b7b6f','opacity=".45"');
   return '<svg class="city-portrait '+(change?'portrait-'+change:'')+'" viewBox="0 0 240 152" role="img" aria-label="'+
-    name+' · '+stage.title+'">'+terrain(realm,id)+city+
+    esc(state.name || name)+' · '+stage.title+'">'+terrain(realm,id)+city+
     (shield?'<ellipse cx="123" cy="106" rx="93" ry="42" stroke="#c1dfd0" stroke-width="1.4" fill="none" stroke-dasharray="3 2"/><path d="M43 102Q122 4 201 102" fill="none" stroke="#d3e6cf" opacity=".84"/>':'')+'</svg>';
 }
 

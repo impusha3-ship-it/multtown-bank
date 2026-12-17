@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createGame, startPractice, advance, resolve, income, publicView, validate, applyAllianceChanges } from './docs/game.mjs';
+import { createGame, startPractice, advance, resolve, income, publicView, validate, applyAllianceChanges, countryLabel, cityLabel } from './docs/game.mjs';
 
 test('доход зависит от жизни, экологии и санкций', () => {
   const game = createGame();
@@ -79,20 +79,51 @@ test('тренировка длится один короткий раунд, п
   const game = startPractice(1_000);
   assert.equal(game.deadline,91_000);
   assert.equal(game.phase,'talks');
-  advance(game,{},91_000);
-  assert.equal(game.deadline,181_000);
-  advance(game,{0:[{kind:'strike',target:1,city:0}],1:[{kind:'shield',city:0}]},181_000);
+  advance(game,{0:[{kind:'strike',target:1,city:0}],1:[{kind:'shield',city:0}]},91_000);
+  assert.equal(game.phase,'results');
   assert.equal(game.countries[1].cities[0].life,50);
   assert.equal(game.ecology,96);
-  advance(game,{},211_000);
+  advance(game,{},121_000);
   assert.equal(game.phase,'end');
   advance(game,{},211_000);
   assert.equal(game.phase,'end');
   const scoring = createGame();
   advance(scoring,{},211_000);
-  assert.equal(scoring.deadline,691_000);
+  assert.equal(scoring.deadline,811_000);
   assert.equal(scoring.ecology,100);
   assert.equal(scoring.countries[0].bombs.length,0);
+});
+
+test('зачётный раунд длится 19 минут и выполняет приказы сразу после переговоров', () => {
+  const game = createGame();
+  advance(game,{},1_000);
+  assert.equal(game.deadline,601_000);
+  advance(game,{0:[{kind:'grow',city:0}]},601_000);
+  assert.equal(game.phase,'results');
+  assert.equal(game.countries[0].cities[0].life,60);
+  assert.equal(game.deadline,721_000);
+  advance(game,{},721_000);
+  assert.equal(game.phase,'debate');
+  assert.equal(game.deadline,1_141_000);
+  advance(game,{},1_141_000);
+  assert.equal(game.phase,'talks');
+  assert.equal(game.round,2);
+});
+
+test('названия и готовность сохраняются в тренировке и на старте зачёта', () => {
+  const setup = createGame();
+  setup.countries[0].name = 'Новая Эра';
+  setup.countries[0].cities[0].name = 'Порт Надежды';
+  setup.prepared = [0];
+  const game = startPractice(1_000,setup);
+  const scoring = createGame(game);
+  const view = publicView(scoring);
+  assert.deepEqual(scoring.prepared,[0]);
+  assert.equal(countryLabel(0,view.countries),'1. Новая Эра');
+  assert.equal(cityLabel(0,0,view.countries),'Порт Надежды');
+  assert.equal(view.countries[0].cities[0].shield,undefined);
+  resolve(scoring,{0:[{kind:'grow',city:0}]});
+  assert.match(scoring.log[0],/Новая Эра.*Порт Надежды/);
 });
 
 test('разбор хранит изменения уровня жизни и экологии, без частных данных', () => {

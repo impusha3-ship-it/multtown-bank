@@ -40,6 +40,11 @@ declare
   event text;
   item jsonb;
   window_no integer;
+  room_regulation text;
+  prepared jsonb;
+  city_names jsonb;
+  country_name text;
+  city_entry record;
   current_ms bigint := (extract(epoch from statement_timestamp()) * 1000)::bigint;
 begin
   if op = 'create' then
@@ -66,7 +71,9 @@ begin
   role_id := case when room.host_key = access_key then 0 else array_position(room.team_keys,access_key) end;
   if access_key <> '' and role_id is null then raise exception 'Неверный код доступа.'; end if;
   phase := room.state->>'phase';
+  room_regulation := room.state->>'regulation';
   me := role_id - 1;
+  prepared := coalesce(room.state->'prepared', '[]'::jsonb);
 
   if op = 'view' then
     if role_id > 0 then
@@ -81,7 +88,9 @@ begin
         select coalesce(jsonb_agg(team order by team), '[]'::jsonb) from school_summit.presence
         where presence.room = room_code and seen_at >= statement_timestamp() - interval '30 seconds'
       ) end,
-      'ready', case when phase = 'orders' then (select jsonb_agg(key::integer) from jsonb_object_keys(room.orders) as keys(key)) end,
+      'prepared', case when phase = 'lobby' then prepared end,
+      'ready', case when phase = 'orders' or (phase = 'talks' and room_regulation = '2')
+        then (select jsonb_agg(key::integer) from jsonb_object_keys(room.orders) as keys(key)) end,
       'diplomacy', case when role_id = 0 then room.diplomacy
         when role_id is not null then (select jsonb_agg(x) from jsonb_array_elements(room.diplomacy) as items(x)
           where (x->>'from')::integer = me or (x->>'to')::integer = me) end,
@@ -91,8 +100,47 @@ begin
       'orders', case when role_id = 0 then room.orders end,
       'teamKeys', case when role_id = 0 then to_jsonb(room.team_keys) end
     );
+  elsif op = 'setup' then
+    if role_id is null or role_id <= 0 or phase <> 'lobby' then
+      raise exception 'Изменить названия можно только на подготовке.';
+    end if;
+    if jsonb_typeof(payload->'ready') is distinct from 'boolean' then
+      raise exception 'Укажите готовность команды.';
+    end if;
+    if payload->>'ready' = 'true' then
+      country_name := btrim(payload->>'name');
+      city_names := payload->'cities';
+      if jsonb_typeof(payload->'name') is distinct from 'string' or
+         char_length(country_name) not between 1 and 28 or country_name ~ '[[:cntrl:]]' or
+         jsonb_typeof(city_names) is distinct from 'array' then
+        raise exception 'Введите название страны и четырёх городов, до 28 символов в каждом.';
+      end if;
+      if jsonb_array_length(city_names) <> 4 or exists (
+        select 1 from jsonb_array_elements(city_names) as cities(name)
+        where jsonb_typeof(name) <> 'string' or char_length(btrim(name #>> '{}')) not between 1 and 28 or
+          (name #>> '{}') ~ '[[:cntrl:]]'
+      ) then
+        raise exception 'Введите название каждого города, до 28 символов.';
+      end if;
+      room.state := jsonb_set(room.state,array['countries',me::text,'name'],to_jsonb(country_name));
+      room.visible := jsonb_set(room.visible,array['countries',me::text,'name'],to_jsonb(country_name));
+      for city_entry in select to_jsonb(btrim(name)) as name, (position - 1)::text as city
+        from jsonb_array_elements_text(city_names) with ordinality as cities(name,position)
+      loop
+        room.state := jsonb_set(room.state,array['countries',me::text,'cities',city_entry.city,'name'],city_entry.name);
+        room.visible := jsonb_set(room.visible,array['countries',me::text,'cities',city_entry.city,'name'],city_entry.name);
+      end loop;
+      if not (prepared @> jsonb_build_array(me)) then prepared := prepared || jsonb_build_array(me); end if;
+    else
+      select coalesce(jsonb_agg(team), '[]'::jsonb) into prepared
+      from jsonb_array_elements(prepared) as teams(team) where team <> to_jsonb(me);
+    end if;
+    update school_summit.rooms
+    set state = jsonb_set(room.state,'{prepared}',prepared), visible = room.visible, revision = revision + 1
+    where code = room_code;
   elsif op = 'submit' then
-    if role_id is null or role_id <= 0 or phase <> 'orders' or
+    if role_id is null or role_id <= 0 or
+       phase is distinct from (case when room_regulation = '2' then 'talks' else 'orders' end) or
        (payload->>'round')::integer is distinct from (room.state->>'round')::integer or
        (room.state->>'paused' is null and (room.state->>'deadline')::bigint < current_ms) then
       raise exception 'Приказы в этой фазе закрыты.';
@@ -115,7 +163,8 @@ begin
     if target is null or target < 0 or target > 9 or target = me or event is null then
       raise exception 'Выберите другую страну.';
     end if;
-    window_no := case when coalesce((room.state->>'paused')::bigint,(room.state->>'deadline')::bigint-current_ms) > 240000 then 1 else 2 end;
+    window_no := case when coalesce((room.state->>'paused')::bigint,(room.state->>'deadline')::bigint-current_ms) >
+      (case when room_regulation = '2' then 300000 else 240000 end) then 1 else 2 end;
     item := jsonb_build_object('from',me,'to',target,'event',event,'window',window_no);
     if event in ('meet','accept') then
       if exists (select 1 from jsonb_array_elements(room.diplomacy) t
@@ -160,6 +209,11 @@ begin
     if role_id is distinct from 0 then raise exception 'Только ведущий управляет игрой.'; end if;
     if (payload->>'revision')::integer is distinct from room.revision then
       raise exception 'Данные обновились. Повторите действие.';
+    end if;
+    if phase = 'lobby' and (payload->'state'->>'phase') <> 'lobby' and
+       (room_regulation = '2' or payload->'state'->>'regulation' = '2') and
+       not (prepared @> '[0,1,2,3,4,5,6,7,8,9]'::jsonb) then
+      raise exception 'Дождитесь готовности всех десяти команд.';
     end if;
     update school_summit.rooms
     set state = payload->'state', visible = payload->'visible', revision = revision + 1,
